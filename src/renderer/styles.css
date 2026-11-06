@@ -53,7 +53,6 @@
     --accent-green-hover: #00C853;
     --accent-red: #FF5252;
     --accent-yellow: #FFB300;
-    --accent-purple: #B388FF;
 
     /* ── Sizing ── */
     --activity-bar-width: 48px;
@@ -65,7 +64,6 @@
     /* ── Transitions (smooth & glossy) ── */
     --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
     --transition-normal: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    --transition-slow: 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 
     /* ── Shadows (glassy, vercel style) ── */
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -2894,8 +2892,8 @@ body::after {
     display: none;
 }
 .ai-token-counter:not(:empty) { display: inline-flex; align-items: center; }
-.ai-token-counter.mid  { background: color-mix(in srgb, #f59e0b 20%, transparent); color: #f59e0b; }
-.ai-token-counter.warn { background: color-mix(in srgb, #ef4444 22%, transparent); color: #ef4444; font-weight: 600; }
+.ai-token-counter.mid  { background: color-mix(in srgb, var(--ds-warn) 20%, transparent); color: var(--ds-warn); }
+.ai-token-counter.warn { background: color-mix(in srgb, var(--ds-danger) 22%, transparent); color: var(--ds-danger); font-weight: 600; }
 
 /* Compact conversation divider */
 .ai-compact-divider {
@@ -2903,7 +2901,7 @@ body::after {
     border: 1px solid var(--border);
     border-radius: 6px;
     overflow: hidden;
-    background: color-mix(in srgb, var(--primary, #4c8bf5) 6%, var(--background));
+    background: color-mix(in srgb, var(--ds-link) 6%, var(--background));
 }
 .ai-compact-header {
     display: flex;
@@ -2921,7 +2919,7 @@ body::after {
     border: none;
     cursor: pointer;
     font-size: 10px;
-    color: var(--primary, #4c8bf5);
+    color: var(--ds-link);
     padding: 0 4px;
 }
 .ai-compact-toggle:hover { text-decoration: underline; }
@@ -3107,8 +3105,8 @@ body::after {
 
 /* Pinned model — highlight the pin toggle and fill its icon. */
 .ai-ico.active {
-    color: var(--primary, #4c8bf5);
-    background: color-mix(in srgb, var(--primary, #4c8bf5) 18%, transparent);
+    color: var(--ds-link);
+    background: color-mix(in srgb, var(--ds-link) 18%, transparent);
 }
 
 .ai-ico.active svg {
@@ -3895,15 +3893,15 @@ textarea:focus-visible {
 }
 
 .problem-type.error {
-    background: rgba(255, 69, 58, 0.15);
-    color: #FF453A;
-    border: 1px solid rgba(255, 69, 58, 0.3);
+    background: color-mix(in srgb, var(--ds-danger) 15%, transparent);
+    color: var(--ds-danger);
+    border: 1px solid color-mix(in srgb, var(--ds-danger) 30%, transparent);
 }
 
 .problem-type.warning {
-    background: rgba(255, 214, 10, 0.15);
-    color: #FFD60A;
-    border: 1px solid rgba(255, 214, 10, 0.3);
+    background: color-mix(in srgb, var(--ds-warn) 15%, transparent);
+    color: var(--ds-warn);
+    border: 1px solid color-mix(in srgb, var(--ds-warn) 30%, transparent);
 }
 
 .problem-message {
@@ -3939,7 +3937,7 @@ textarea:focus-visible {
 
 /* CodeMirror Error Highlight */
 .line-error-flash {
-    background-color: rgba(255, 69, 58, 0.2) !important;
+    background-color: color-mix(in srgb, var(--ds-danger) 20%, transparent) !important;
 }
 
 /* ============================================
@@ -4126,35 +4124,35 @@ body.resizing-row * {
 
 /* Notification Type Styles */
 .notification-success {
-    border-left: 4px solid #34C759;
+    border-left: 4px solid var(--ds-signal);
 }
 
 .notification-success .notification-icon {
-    color: #34C759;
+    color: var(--ds-signal);
 }
 
 .notification-error {
-    border-left: 4px solid #FF453A;
+    border-left: 4px solid var(--ds-danger);
 }
 
 .notification-error .notification-icon {
-    color: #FF453A;
+    color: var(--ds-danger);
 }
 
 .notification-warning {
-    border-left: 4px solid #FFD60A;
+    border-left: 4px solid var(--ds-warn);
 }
 
 .notification-warning .notification-icon {
-    color: #FFD60A;
+    color: var(--ds-warn);
 }
 
 .notification-info {
-    border-left: 4px solid #007AFF;
+    border-left: 4px solid var(--ds-link);
 }
 
 .notification-info .notification-icon {
-    color: #007AFF;
+    color: var(--ds-link);
 }
 
 .notification-progress {
@@ -4413,13 +4411,13 @@ body.resizing-row * {
    ============================================ */
 
 .validation-error {
-    border-color: #FF453A !important;
-    box-shadow: 0 0 0 2px rgba(255, 69, 58, 0.2) !important;
+    border-color: var(--ds-danger) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-danger) 20%, transparent) !important;
 }
 
 .validation-success {
-    border-color: #34C759 !important;
-    box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.2) !important;
+    border-color: var(--ds-signal) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-signal) 20%, transparent) !important;
 }
 
 .validation-tooltip {
@@ -4439,8 +4437,8 @@ body.resizing-row * {
 }
 
 .validation-tooltip.error {
-    border-color: #FF453A;
-    background: rgba(255, 69, 58, 0.05);
+    border-color: var(--ds-danger);
+    background: color-mix(in srgb, var(--ds-danger) 5%, transparent);
 }
 
 .validation-tooltip-content {
@@ -4448,7 +4446,7 @@ body.resizing-row * {
 }
 
 .validation-error-item {
-    color: #FF453A;
+    color: var(--ds-danger);
     margin-bottom: 4px;
 }
 
@@ -4459,14 +4457,14 @@ body.resizing-row * {
 /* Input focus states with validation */
 input.validation-error:focus,
 select.validation-error:focus {
-    border-color: #FF453A;
-    box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.1);
+    border-color: var(--ds-danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-danger) 10%, transparent);
 }
 
 input.validation-success:focus,
 select.validation-success:focus {
-    border-color: #34C759;
-    box-shadow: 0 0 0 3px rgba(52, 199, 89, 0.1);
+    border-color: var(--ds-signal);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-signal) 10%, transparent);
 }
 
 /* Validation animations */
@@ -4492,15 +4490,15 @@ select.validation-success:focus {
 
 @keyframes validation-success-pulse {
     0% {
-        box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.2);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-signal) 20%, transparent);
     }
 
     50% {
-        box-shadow: 0 0 0 4px rgba(52, 199, 89, 0.1);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--ds-signal) 10%, transparent);
     }
 
     100% {
-        box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.2);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-signal) 20%, transparent);
     }
 }
 
@@ -4556,27 +4554,27 @@ select.validation-success:focus {
 
 /* Tooltip variants */
 .tooltip.error {
-    background: rgba(255, 69, 58, 0.1);
-    border-color: #FF453A;
-    color: #FF453A;
+    background: color-mix(in srgb, var(--ds-danger) 10%, transparent);
+    border-color: var(--ds-danger);
+    color: var(--ds-danger);
 }
 
 .tooltip.warning {
-    background: rgba(255, 214, 10, 0.1);
-    border-color: #FFD60A;
-    color: #FFD60A;
+    background: color-mix(in srgb, var(--ds-warn) 10%, transparent);
+    border-color: var(--ds-warn);
+    color: var(--ds-warn);
 }
 
 .tooltip.success {
-    background: rgba(52, 199, 89, 0.1);
-    border-color: #34C759;
-    color: #34C759;
+    background: color-mix(in srgb, var(--ds-signal) 10%, transparent);
+    border-color: var(--ds-signal);
+    color: var(--ds-signal);
 }
 
 .tooltip.info {
-    background: rgba(0, 122, 255, 0.1);
-    border-color: #007AFF;
-    color: #007AFF;
+    background: color-mix(in srgb, var(--ds-link) 10%, transparent);
+    border-color: var(--ds-link);
+    color: var(--ds-link);
 }
 
 /* Help system styles */
