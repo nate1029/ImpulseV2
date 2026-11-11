@@ -362,6 +362,115 @@ describe('ArduinoService', () => {
     });
   });
 
+  // ===== compileHex cache =====
+  describe('compileHex cache', () => {
+    const os = require('os');
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const HEX = ':00000001FF';
+
+    function makeService() {
+      let compileCalls = 0;
+      const svc = new ArduinoService();
+      svc.autoInstallLibraries = false;
+      svc._compileHexOnce = async () => { compileCalls++; return { success: true, hex: HEX }; };
+      return { svc, getCompileCalls: () => compileCalls };
+    }
+
+    async function withSketch(fn) {
+      const dir = fsMod.mkdtempSync(pathMod.join(os.tmpdir(), 'impulse-hex-'));
+      const sketch = pathMod.join(dir, 'Blink.ino');
+      fsMod.writeFileSync(sketch, 'void setup(){} void loop(){}');
+      try {
+        await fn(dir, sketch);
+      } finally {
+        fsMod.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it('two calls with same sketch+board: compiled once, results equal', async () => {
+      await withSketch(async (dir, sketch) => {
+        const { svc, getCompileCalls } = makeService();
+        const r1 = await svc.compileHex(sketch, 'arduino:avr:uno');
+        const r2 = await svc.compileHex(sketch, 'arduino:avr:uno');
+        expect(getCompileCalls()).toBe(1);
+        expect(r1).toEqual(r2);
+      });
+    });
+
+    it('changed .ino content between calls: compiled twice', async () => {
+      await withSketch(async (dir, sketch) => {
+        const { svc, getCompileCalls } = makeService();
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        fsMod.writeFileSync(sketch, 'void setup(){pinMode(13,OUTPUT);} void loop(){}');
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        expect(getCompileCalls()).toBe(2);
+      });
+    });
+
+    it('added helper.h between calls: compiled twice', async () => {
+      await withSketch(async (dir, sketch) => {
+        const { svc, getCompileCalls } = makeService();
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        fsMod.writeFileSync(pathMod.join(dir, 'helper.h'), '// helper');
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        expect(getCompileCalls()).toBe(2);
+      });
+    });
+
+    it('different board on second call: compiled twice', async () => {
+      await withSketch(async (dir, sketch) => {
+        const { svc, getCompileCalls } = makeService();
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        await svc.compileHex(sketch, 'arduino:avr:nano');
+        expect(getCompileCalls()).toBe(2);
+      });
+    });
+
+    it('different options.properties on second call: compiled twice', async () => {
+      await withSketch(async (dir, sketch) => {
+        const { svc, getCompileCalls } = makeService();
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        await svc.compileHex(sketch, 'arduino:avr:uno', { properties: { 'build.f_cpu': '8000000L' } });
+        expect(getCompileCalls()).toBe(2);
+      });
+    });
+
+    it('failed compile not cached: second call compiles again', async () => {
+      await withSketch(async (dir, sketch) => {
+        const svc = new ArduinoService();
+        svc.autoInstallLibraries = false;
+        let calls = 0;
+        svc._compileHexOnce = async () => { calls++; return { success: false, error: 'x' }; };
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        expect(calls).toBe(2);
+      });
+    });
+
+    it('toolchainChanged() between two identical calls: compiled twice', async () => {
+      await withSketch(async (dir, sketch) => {
+        const { svc, getCompileCalls } = makeService();
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        svc.toolchainChanged();
+        await svc.compileHex(sketch, 'arduino:avr:uno');
+        expect(getCompileCalls()).toBe(2);
+      });
+    });
+
+    it('esp32 board with esp32sim: never cached', async () => {
+      await withSketch(async (dir, sketch) => {
+        const svc = new ArduinoService();
+        svc.autoInstallLibraries = false;
+        let esp32Calls = 0;
+        svc.esp32sim = { build: jest.fn(async () => { esp32Calls++; return { success: true, esp32: { image: 'a' } }; }) };
+        await svc.compileHex(sketch, 'esp32:esp32:esp32');
+        await svc.compileHex(sketch, 'esp32:esp32:esp32');
+        expect(esp32Calls).toBe(2);
+      });
+    });
+  });
+
   // ===== ensureCoreIndexed =====
   describe('ensureCoreIndexed', () => {
     const os = require('os');

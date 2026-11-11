@@ -1,6 +1,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs').promises;
+const crypto = require('crypto');
 const ErrorHandler = require('../utils/errorHandler');
 const { BuildJobs } = require('./buildJobs');
 const { LibraryService } = require('./libraryService');
@@ -845,14 +846,47 @@ class ArduinoService {
   }
 
   /**
-   * Compile sketch and return the generated .hex file content for simulation.
+   * A key for "these exact sources, this board, these build properties", or
+   * null when the sketch cannot be read (then nothing is cached).
    */
-  /**
-   * @param {string} sketchPath
-   * @param {string} boardFQBN
-   * @param {{ properties?: Record<string, string> }} [options]  build properties the simulator
-   *   needs (only build.f_cpu: 8 MHz boards compile for its 16 MHz clock)
-   */
+  async _sourceKey(sketchPath, boardFQBN, properties = {}) {
+    const SOURCE = /\.(ino|pde|h|hpp|hh|c|cpp|cc|s)$/i;
+    const root = this.sketchDir(sketchPath);
+    const hash = crypto.createHash('sha1');
+    hash.update(`${boardFQBN}\n${JSON.stringify(Object.entries(properties || {}).sort())}\n`);
+    let count = 0;
+    const walk = async (dir, depth) => {
+      const entries = (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (depth < 4 && !e.name.startsWith('.') && e.name !== 'build') await walk(full, depth + 1);
+        } else if (SOURCE.test(e.name)) {
+          if (++count > 300) throw new Error('too many files');
+          hash.update(`${path.relative(root, full)}\n`);
+          hash.update(await fs.readFile(full));
+          hash.update('\n');
+        }
+      }
+    };
+    try {
+      await walk(root, 0);
+      return count ? hash.digest('hex') : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keep the firmware built from these sources (the last few sketches). */
+  _rememberFirmware(key, result) {
+    if (!key || !result?.success) return;
+    const kept = result.uf2 ? { success: true, uf2: result.uf2 } : result.hex ? { success: true, hex: result.hex } : null;
+    if (!kept) return;
+    this._firmware.delete(key);
+    this._firmware.set(key, kept);
+    while (this._firmware.size > 8) this._firmware.delete(this._firmware.keys().next().value);
+  }
+
   /**
    * Compile for the simulator (a hex, a UF2 or an ESP32 flash image). Like a
    * build for the board, it installs the libraries the sketch needs and
@@ -869,7 +903,14 @@ class ArduinoService {
     if (!this.validateFQBN(boardFQBN)) {
       return { success: false, error: `Invalid board: "${boardFQBN}"` };
     }
-    return this._withLibraries(() => this._compileHexOnce(sketchPath, boardFQBN, options), { fqbn: boardFQBN, sketchPath });
+    const simulatedEsp32 = /^(esp32|arduino):esp32:/.test(boardFQBN) && this.esp32sim;
+    // Hashed before the build starts: that is what the compiler is about to read.
+    const key = simulatedEsp32 ? null : await this._sourceKey(sketchPath, boardFQBN, options?.properties);
+    const hit = key ? this._firmware.get(key) : null;
+    if (hit) return { ...hit };
+    const result = await this._withLibraries(() => this._compileHexOnce(sketchPath, boardFQBN, options), { fqbn: boardFQBN, sketchPath });
+    this._rememberFirmware(key, result);
+    return result;
   }
 
   /**
@@ -991,7 +1032,6 @@ class ArduinoService {
   async compileDebug(sketchPath, boardFQBN) {
     const os = require('os');
     const fsSync = require('fs');
-    const crypto = require('crypto');
     // Both spellings of each folder: the compiler records real paths (/private/var/… for /var/… on macOS).
     const both = (p) => { try { return [...new Set([p, fsSync.realpathSync.native(p)])]; } catch { return [p]; } };
     const pioRoot = this.platformioRoot(sketchPath);
