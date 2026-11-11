@@ -1022,7 +1022,7 @@ class ArduinoService {
   }
 
   /** One compile for the simulator, no library handling. */
-  _compileHexOnce(sketchPath, boardFQBN, options = {}) {
+  async _compileHexOnce(sketchPath, boardFQBN, options = {}) {
     const os = require('os');
     const fs = require('fs');
     // ESP32 boards run in Espressif's QEMU: a flash image built with the simulator bridge.
@@ -1034,42 +1034,48 @@ class ArduinoService {
     }
     const outputDir = path.join(os.tmpdir(), `impulse-hex-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     fs.mkdirSync(outputDir, { recursive: true });
-    const properties = Object.entries(options?.properties || {})
+    const buildProperties = Object.entries(options?.properties || {})
       .filter(([k, v]) => k === 'build.f_cpu' && /^\d{6,9}L?$/.test(String(v)))
-      .flatMap(([k, v]) => ['--build-property', `${k}=${v}`]);
+      .map(([k, v]) => `${k}=${v}`);
+    // The first build for a Pico compiles its whole core.
+    const timeoutMs = /^rp2040:/.test(boardFQBN) ? 600000 : 120000;
 
-    return new Promise((resolve) => {
-      const args = [
-        'compile',
-        '--fqbn', boardFQBN,
-        ...properties,
-        '--output-dir', outputDir,
-        sketchPath,
-      ];
-
-      // The first build for a Pico compiles its whole core.
-      const proc = spawn(this.cliPath, args, { cwd: path.dirname(sketchPath), timeout: /^rp2040:/.test(boardFQBN) ? 600000 : 120000 });
+    /** Run one compile to its exit code and what it printed on stderr. */
+    const runOnce = (start) => new Promise((resolve) => {
+      let proc;
+      try {
+        proc = start();
+      } catch (err) {
+        resolve({ code: -1, stderr: err.message });
+        return;
+      }
       let stderr = '';
-
-      proc.stderr.on('data', d => { stderr += d.toString(); });
-
-      proc.on('close', (code) => {
-        if (code !== 0) {
-          fs.rmSync(outputDir, { recursive: true, force: true });
-          // A simulated board whose core isn't installed yet: the simulator offers to install it.
-          const missingCore = /platform not installed|Platform '.+' not found/i.test(stderr) ? extraCoreFor(boardFQBN) || undefined : undefined;
-          resolve({ success: false, error: ArduinoService.explainToolchainError(stderr) || stderr, missingCore });
-          return;
-        }
-        const firmware = this._readFirmware(outputDir, boardFQBN);
-        fs.rmSync(outputDir, { recursive: true, force: true });
-        resolve(firmware || { success: false, error: /^rp2040:/.test(boardFQBN) ? 'No .uf2 output found' : 'No .hex output found' });
-      });
-
-      proc.on('error', (err) => {
-        resolve({ success: false, error: err.message });
-      });
+      const timer = setTimeout(() => { try { proc.kill(); } catch { /* gone */ } }, timeoutMs);
+      proc.stderr.on('data', (d) => { stderr += d.toString(); });
+      proc.on('close', (code) => { clearTimeout(timer); resolve({ code, stderr, daemonFailed: !!proc.daemonFailed }); });
+      proc.on('error', (err) => { clearTimeout(timer); resolve({ code: -1, stderr: err.message }); });
     });
+
+    let built = null;
+    const session = await this._session();
+    if (session) {
+      built = await runOnce(() => this.daemon.compileProcess(session, { fqbn: boardFQBN, sketch_path: sketchPath, export_dir: outputDir, build_properties: buildProperties }));
+      if (built.daemonFailed) built = null;
+    }
+    if (!built) {
+      const args = ['compile', '--fqbn', boardFQBN, ...buildProperties.flatMap((p) => ['--build-property', p]), '--output-dir', outputDir, sketchPath];
+      built = await runOnce(() => spawn(this.cliPath, args, { cwd: path.dirname(sketchPath) }));
+    }
+
+    if (built.code !== 0) {
+      fs.rmSync(outputDir, { recursive: true, force: true });
+      // A simulated board whose core isn't installed yet: the simulator offers to install it.
+      const missingCore = /platform not installed|Platform '.+' not found/i.test(built.stderr) ? extraCoreFor(boardFQBN) || undefined : undefined;
+      return { success: false, error: ArduinoService.explainToolchainError(built.stderr) || built.stderr, missingCore };
+    }
+    const firmware = this._readFirmware(outputDir, boardFQBN);
+    fs.rmSync(outputDir, { recursive: true, force: true });
+    return firmware || { success: false, error: /^rp2040:/.test(boardFQBN) ? 'No .uf2 output found' : 'No .hex output found' };
   }
 
   /**

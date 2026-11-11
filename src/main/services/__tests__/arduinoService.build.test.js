@@ -340,3 +340,85 @@ describe('ArduinoService compile through the daemon', () => {
     expect(compileCalls).toHaveLength(0);
   }, 10000);
 });
+
+// ===== Task 3: _compileHexOnce through the daemon =====
+describe('ArduinoService compileHex through the daemon', () => {
+  let service;
+  let dir;
+  let sketch;
+
+  beforeEach(() => {
+    spawn.mockReset();
+    service = new ArduinoService({ cliPath: '/fake/arduino-cli' });
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impulse-hex-daemon-'));
+    sketch = path.join(dir, 'Blink.ino');
+    fs.writeFileSync(sketch, 'void setup(){} void loop(){}');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const hexDaemon = ({ code = 0, stderr = '', daemonFailed = false } = {}) => ({
+    ready: jest.fn(async () => ({ client: {}, instance: { id: 1 } })),
+    restart: jest.fn(),
+    compileProcess: jest.fn((session, request) => {
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.kill = jest.fn();
+      proc.daemonFailed = daemonFailed;
+      setImmediate(() => {
+        if (stderr) proc.stderr.emit('data', Buffer.from(stderr));
+        if (code === 0) fs.writeFileSync(path.join(request.export_dir, 'Blink.ino.hex'), ':00000001FF\n');
+        proc.emit('close', code);
+      });
+      return proc;
+    }),
+  });
+
+  // 1. success
+  it('_compileHexOnce: daemon success resolves {success:true, hex}; request has correct fields', async () => {
+    const daemon = hexDaemon();
+    service.daemon = daemon;
+    const result = await service._compileHexOnce(sketch, 'arduino:avr:uno');
+    expect(result.success).toBe(true);
+    expect(result.hex).toBe(':00000001FF\n');
+    const [, request] = daemon.compileProcess.mock.calls[0];
+    expect(request.fqbn).toBe('arduino:avr:uno');
+    expect(request.sketch_path).toBe(sketch);
+    expect(typeof request.export_dir).toBe('string');
+    expect(fs.existsSync(request.export_dir)).toBe(false);
+    expect(request.build_properties).toEqual([]);
+  });
+
+  // 2. build_properties filter
+  it('_compileHexOnce: only valid build.f_cpu passes; evil key excluded', async () => {
+    const daemon = hexDaemon();
+    service.daemon = daemon;
+    await service._compileHexOnce(sketch, 'arduino:avr:uno', { properties: { 'build.f_cpu': '8000000L', evil: 'x' } });
+    const [, request] = daemon.compileProcess.mock.calls[0];
+    expect(request.build_properties).toEqual(['build.f_cpu=8000000L']);
+  });
+
+  // 3. compiler failure — spawn not called
+  it('_compileHexOnce: compiler failure resolves success:false; spawn not called', async () => {
+    service.daemon = hexDaemon({ code: 1, stderr: "x.ino:1:1: error: nope\nError during build: exit status 1\n" });
+    const result = await service._compileHexOnce(sketch, 'arduino:avr:uno');
+    expect(result.success).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  // 4. daemonFailed fallback with missingCore
+  it('_compileHexOnce: daemonFailed falls back to spawn; missingCore set for rp2040', async () => {
+    service.daemon = hexDaemon({ code: 1, daemonFailed: true });
+    spawn.mockImplementationOnce(() => fakeProcess([
+      ['err', "Platform 'rp2040:rp2040' not found: platform not installed\nError during build: exit status 1\n"],
+      ['exit', 1],
+    ]));
+    const result = await service._compileHexOnce(sketch, 'rp2040:rp2040:rpipico');
+    expect(result.success).toBe(false);
+    expect(result.missingCore).toBeTruthy();
+    expect(spawn).toHaveBeenCalled();
+  });
+});
