@@ -242,3 +242,101 @@ describe('ArduinoService build jobs', () => {
     }
   });
 });
+
+// ===== Task 2: compile through the daemon =====
+describe('ArduinoService compile through the daemon', () => {
+  let service;
+  let dir;
+  let sketch;
+
+  beforeEach(() => {
+    spawn.mockReset();
+    service = new ArduinoService({ cliPath: '/fake/arduino-cli' });
+    service.checkCLI = async () => true;
+    service.ensureCoreIndexed = async () => {};
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impulse-daemon-'));
+    sketch = path.join(dir, 'Blink.ino');
+    fs.writeFileSync(sketch, 'void setup(){} void loop(){}');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const daemonWith = (script, { daemonFailed = false } = {}) => ({
+    ready: jest.fn(async () => ({ client: {}, instance: { id: 1 } })),
+    restart: jest.fn(),
+    compileProcess: jest.fn(() => Object.assign(fakeProcess(script), { daemonFailed })),
+  });
+
+  // 1. compile through the daemon succeeds
+  it('compile() with daemon succeeds; compileProcess called; spawn not called with compile', async () => {
+    service.daemon = daemonWith(UNO_OK);
+    const result = await service.compile(sketch, 'arduino:avr:uno');
+    expect(result.success).toBe(true);
+    expect(result.memory.flash.used).toBe(924);
+    expect(service.daemon.compileProcess).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ fqbn: 'arduino:avr:uno', sketch_path: sketch, verbose: true })
+    );
+    // spawn not called with 'compile' as first arg
+    const compileCalls = spawn.mock.calls.filter((c) => c[1]?.[0] === 'compile');
+    expect(compileCalls).toHaveLength(0);
+  });
+
+  // 2. failing build through daemon
+  it('failing build through daemon: resolves success:false with diagnostic', async () => {
+    service.daemon = daemonWith([
+      ['err', "/x/Blink.ino:3:1: error: expected ';' before '}' token\nError during build: exit status 1\n"],
+      ['exit', 1],
+    ]);
+    const result = await service.compile(sketch, 'arduino:avr:uno');
+    expect(result.success).toBe(false);
+    const compileCalls = spawn.mock.calls.filter((c) => c[1]?.[0] === 'compile');
+    expect(compileCalls).toHaveLength(0);
+  });
+
+  // 3. daemonFailed: falls back to spawn
+  it('daemonFailed: compile() falls back to spawn and succeeds', async () => {
+    service.daemon = daemonWith(
+      [['err', 'Error during build: nope\n'], ['exit', 1]],
+      { daemonFailed: true }
+    );
+    spawn.mockImplementation(() => fakeProcess(UNO_OK));
+    const result = await service.compile(sketch, 'arduino:avr:uno');
+    expect(result.success).toBe(true);
+    const compileCalls = spawn.mock.calls.filter((c) => c[1]?.[0] === 'compile');
+    expect(compileCalls).toHaveLength(1);
+  });
+
+  // 4. daemon.ready rejects: compile succeeds through spawn
+  it('daemon.ready rejects: compile() succeeds through spawn', async () => {
+    service.daemon = { ready: jest.fn().mockRejectedValue(new Error('down')), restart: jest.fn() };
+    spawn.mockImplementation(() => fakeProcess(UNO_OK));
+    const result = await service.compile(sketch, 'arduino:avr:uno');
+    expect(result.success).toBe(true);
+    const compileCalls = spawn.mock.calls.filter((c) => c[1]?.[0] === 'compile');
+    expect(compileCalls).toHaveLength(1);
+  });
+
+  // 5. Cancel: daemon process never exits on its own, cancel stops it
+  it('cancel: daemon process killed on cancel; resolves CANCELLED; spawn not called with compile', async () => {
+    // fakeProcess without ['exit'] never closes on its own; kill() emits close(null)
+    const neverEndingProc = Object.assign(fakeProcess([['out', 'Compiling sketch...\n']]), { daemonFailed: false });
+    let procStarted = false;
+    service.daemon = {
+      ready: jest.fn(async () => ({ client: {}, instance: { id: 1 } })),
+      restart: jest.fn(),
+      compileProcess: jest.fn(() => { procStarted = true; return neverEndingProc; }),
+    };
+    const compileP = service.compile(sketch, 'arduino:avr:uno');
+    // Wait until _runStreaming has called start() (and thus registered the signal listener)
+    while (!procStarted) await new Promise((r) => setImmediate(r));
+    service.jobs.cancel();
+    const result = await compileP;
+    expect(neverEndingProc.kill).toHaveBeenCalled();
+    expect(result.code).toBe('CANCELLED');
+    const compileCalls = spawn.mock.calls.filter((c) => c[1]?.[0] === 'compile');
+    expect(compileCalls).toHaveLength(0);
+  }, 10000);
+});

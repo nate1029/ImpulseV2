@@ -624,9 +624,10 @@ class ArduinoService {
    * (stages, progress and the live view come from the lines). Resolves with
    * the exit code and the whole output. The process is stopped when it prints
    * nothing for `idleMs`, runs longer than `maxMs`, or the job is cancelled.
+   * `start` supplies the process instead of spawning arduino-cli (the daemon's compile).
    * @returns {Promise<{ code: number|string|null, output: string, reason: null|'IDLE'|'MAX'|'CANCELLED'|'SPAWN' }>}
    */
-  _runStreaming(job, args, { cwd, idleMs, maxMs }) {
+  _runStreaming(job, args, { cwd, idleMs, maxMs, start = null }) {
     return new Promise((resolve) => {
       let child;
       let output = '';
@@ -650,7 +651,7 @@ class ArduinoService {
         idle = setTimeout(() => { reason = reason || 'IDLE'; try { child?.kill(); } catch { /* gone */ } }, idleMs);
       };
       try {
-        child = spawn(this.cliPath, args, { cwd });
+        child = start ? start() : spawn(this.cliPath, args, { cwd });
       } catch (error) {
         output = error.message;
         reason = 'SPAWN';
@@ -678,6 +679,27 @@ class ArduinoService {
       });
       armIdle();
     });
+  }
+
+  /**
+   * Compile for a job: through the daemon when it is running, otherwise (or
+   * when the daemon itself failed) with a fresh arduino-cli. Same result shape
+   * as _runStreaming.
+   */
+  async _runCompile(job, sketchPath, boardFQBN, outputDir = null) {
+    const args = ['compile', '--fqbn', boardFQBN, '--verbose', ...(outputDir ? ['--output-dir', outputDir] : []), sketchPath];
+    const opts = { cwd: path.dirname(sketchPath), idleMs: this.timeouts.compileIdleMs, maxMs: this.timeouts.compileMaxMs };
+    const session = await this._session();
+    if (session) {
+      let proc = null;
+      const result = await this._runStreaming(job, args, {
+        ...opts,
+        start: () => (proc = this.daemon.compileProcess(session, { fqbn: boardFQBN, sketch_path: sketchPath, verbose: true, export_dir: outputDir || '' })),
+      });
+      if (result.reason || !proc?.daemonFailed) return result;
+      job.line('Building with arduino-cli directly.');
+    }
+    return this._runStreaming(job, args, opts);
   }
 
   /** The compile half of a job. Resolves with the parsed result; throws a coded Error on failure. */
@@ -719,9 +741,7 @@ class ArduinoService {
     const outputDir = key ? await fs.mkdtemp(path.join(os.tmpdir(), 'impulse-out-')).catch(() => null) : null;
     const run = async () => {
       job.stage('compiling');
-      return this._runStreaming(job, ['compile', '--fqbn', boardFQBN, '--verbose', ...(outputDir ? ['--output-dir', outputDir] : []), sketchPath], {
-        cwd: path.dirname(sketchPath), idleMs: this.timeouts.compileIdleMs, maxMs: this.timeouts.compileMaxMs,
-      });
+      return this._runCompile(job, sketchPath, boardFQBN, outputDir);
     };
     // Libraries the sketch needs are installed first (from the index), and any
     // the compiler still misses are installed and the build run again.
