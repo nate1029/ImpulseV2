@@ -692,9 +692,13 @@ class ArduinoService {
       throw coded('Arduino CLI is not available. Impulse installs it on first start; open Tools › Toolchain setup to repair it.', 'TOOLCHAIN');
     }
     if (this._indexing) await this._indexing;
+    const os = require('os');
+    const cacheable = !/^(esp32|arduino):esp32:/.test(boardFQBN);
+    const key = cacheable ? await this._sourceKey(sketchPath, boardFQBN) : null;
+    const outputDir = key ? await fs.mkdtemp(path.join(os.tmpdir(), 'impulse-out-')).catch(() => null) : null;
     const run = async () => {
       job.stage('compiling');
-      return this._runStreaming(job, ['compile', '--fqbn', boardFQBN, '--verbose', sketchPath], {
+      return this._runStreaming(job, ['compile', '--fqbn', boardFQBN, '--verbose', ...(outputDir ? ['--output-dir', outputDir] : []), sketchPath], {
         cwd: path.dirname(sketchPath), idleMs: this.timeouts.compileIdleMs, maxMs: this.timeouts.compileMaxMs,
       });
     };
@@ -705,28 +709,33 @@ class ArduinoService {
       return { success: r.code === 0 && !r.reason, error: r.output, ...r };
     };
     const built = await this._withLibraries(attempt, { fqbn: boardFQBN, sketchPath, onLine: (text) => job.line(text) });
-    const installedLibraries = built.installedLibraries || [];
-    const { code, output, reason } = built;
-    const memory = parseMemory(output);
-    const diagnostics = parseDiagnostics(output);
-    const warnings = diagnostics.filter((d) => d.level === 'warning').map((d) => `${path.basename(d.file)}:${d.line}: ${d.message}`);
-    if (code === 0) {
-      const summary = summaryLines(memory);
-      if (installedLibraries.length) summary.unshift(`Installed ${[...new Set(installedLibraries.map((l) => l.name))].join(', ')} to build this sketch.`);
-      // It compiles; whether the pins exist on this board is another question.
-      const pins = this.pinInspector ? await this.pinInspector({ sketchPath, fqbn: boardFQBN }).catch(() => null) : null;
-      if (pins?.report) summary.push(...pins.report.split('\n'));
-      const linted = this.sketchLinter ? await this.sketchLinter({ sketchPath, fqbn: boardFQBN }).catch(() => null) : null;
-      const lint = (linted?.findings || []).filter((f) => f.level !== 'info');
-      if (lint.length) summary.push(`Impulse found ${lint.length === 1 ? 'one thing that compiles' : `${lint.length} things that compile`} but will fail on the board: ${lint.slice(0, 2).map((f) => `line ${f.line}: ${f.message}`).join(' ')}`);
-      return {
-        success: true, output, warnings, memory, summary, diagnostics, installedLibraries,
-        pinIssues: pins?.issues || [], pinReport: pins?.report || null, lint,
-        programSize: memory?.flash?.used ?? null, usagePercent: memory?.flash?.percent ?? null,
-        message: summary[0] || 'Compiled.',
-      };
+    try {
+      const installedLibraries = built.installedLibraries || [];
+      const { code, output, reason } = built;
+      const memory = parseMemory(output);
+      const diagnostics = parseDiagnostics(output);
+      const warnings = diagnostics.filter((d) => d.level === 'warning').map((d) => `${path.basename(d.file)}:${d.line}: ${d.message}`);
+      if (code === 0) {
+        if (outputDir) this._rememberFirmware(key, this._readFirmware(outputDir, boardFQBN));
+        const summary = summaryLines(memory);
+        if (installedLibraries.length) summary.unshift(`Installed ${[...new Set(installedLibraries.map((l) => l.name))].join(', ')} to build this sketch.`);
+        // It compiles; whether the pins exist on this board is another question.
+        const pins = this.pinInspector ? await this.pinInspector({ sketchPath, fqbn: boardFQBN }).catch(() => null) : null;
+        if (pins?.report) summary.push(...pins.report.split('\n'));
+        const linted = this.sketchLinter ? await this.sketchLinter({ sketchPath, fqbn: boardFQBN }).catch(() => null) : null;
+        const lint = (linted?.findings || []).filter((f) => f.level !== 'info');
+        if (lint.length) summary.push(`Impulse found ${lint.length === 1 ? 'one thing that compiles' : `${lint.length} things that compile`} but will fail on the board: ${lint.slice(0, 2).map((f) => `line ${f.line}: ${f.message}`).join(' ')}`);
+        return {
+          success: true, output, warnings, memory, summary, diagnostics, installedLibraries,
+          pinIssues: pins?.issues || [], pinReport: pins?.report || null, lint,
+          programSize: memory?.flash?.used ?? null, usagePercent: memory?.flash?.percent ?? null,
+          message: summary[0] || 'Compiled.',
+        };
+      }
+      throw this._failure(output, 'compile', { reason, code, memory, diagnostics, installedLibraries, fqbn: boardFQBN });
+    } finally {
+      if (outputDir) await fs.rm(outputDir, { recursive: true, force: true }).catch(() => {});
     }
-    throw this._failure(output, 'compile', { reason, code, memory, diagnostics, installedLibraries, fqbn: boardFQBN });
   }
 
   /**
@@ -954,6 +963,23 @@ class ArduinoService {
     return installed.length && result ? { ...result, installedLibraries: installed } : result;
   }
 
+  /**
+   * The firmware a build left in outputDir: { success, uf2 } for RP2040 boards,
+   * { success, hex } otherwise (the application image, not the copy merged with
+   * the bootloader), or null when there is none.
+   */
+  _readFirmware(outputDir, boardFQBN) {
+    const fsSync = require('fs');
+    let files;
+    try { files = fsSync.readdirSync(outputDir); } catch { return null; }
+    if (/^rp2040:/.test(boardFQBN)) {
+      const uf2File = files.find((f) => f.endsWith('.uf2'));
+      return uf2File ? { success: true, uf2: new Uint8Array(fsSync.readFileSync(path.join(outputDir, uf2File))) } : null;
+    }
+    const hexFile = files.find((f) => f.endsWith('.hex') && !f.endsWith('.with_bootloader.hex'));
+    return hexFile ? { success: true, hex: fsSync.readFileSync(path.join(outputDir, hexFile), 'utf8') } : null;
+  }
+
   /** One compile for the simulator, no library handling. */
   _compileHexOnce(sketchPath, boardFQBN, options = {}) {
     const os = require('os');
@@ -994,25 +1020,9 @@ class ArduinoService {
           resolve({ success: false, error: ArduinoService.explainToolchainError(stderr) || stderr, missingCore });
           return;
         }
-        const files = fs.readdirSync(outputDir);
-        // RP2040 boards: the UF2 flash image.
-        if (/^rp2040:/.test(boardFQBN)) {
-          const uf2File = files.find(f => f.endsWith('.uf2'));
-          const uf2 = uf2File ? new Uint8Array(fs.readFileSync(path.join(outputDir, uf2File))) : null;
-          fs.rmSync(outputDir, { recursive: true, force: true });
-          resolve(uf2 ? { success: true, uf2 } : { success: false, error: 'No .uf2 output found' });
-          return;
-        }
-        // The application image, not the copy merged with the bootloader.
-        const hexFile = files.find(f => f.endsWith('.hex') && !f.endsWith('.with_bootloader.hex'));
-        if (!hexFile) {
-          fs.rmSync(outputDir, { recursive: true, force: true });
-          resolve({ success: false, error: 'No .hex output found' });
-          return;
-        }
-        const hex = fs.readFileSync(path.join(outputDir, hexFile), 'utf8');
+        const firmware = this._readFirmware(outputDir, boardFQBN);
         fs.rmSync(outputDir, { recursive: true, force: true });
-        resolve({ success: true, hex });
+        resolve(firmware || { success: false, error: /^rp2040:/.test(boardFQBN) ? 'No .uf2 output found' : 'No .hex output found' });
       });
 
       proc.on('error', (err) => {

@@ -74,7 +74,15 @@ describe('ArduinoService build jobs', () => {
     service.jobs.on('event', (e) => events.push(e));
     spawn.mockImplementationOnce(() => fakeProcess(UNO_OK));
     const result = await service.compile(sketch, 'arduino:avr:uno');
-    expect(spawn).toHaveBeenCalledWith('/fake/arduino-cli', ['compile', '--fqbn', 'arduino:avr:uno', '--verbose', sketch], expect.objectContaining({ cwd: dir }));
+    expect(spawn).toHaveBeenCalledWith(
+      '/fake/arduino-cli',
+      expect.arrayContaining(['compile', '--fqbn', 'arduino:avr:uno', '--verbose', '--output-dir', sketch]),
+      expect.objectContaining({ cwd: dir })
+    );
+    const spawnArgs = spawn.mock.calls[0][1];
+    expect(spawnArgs.slice(0, 4)).toEqual(['compile', '--fqbn', 'arduino:avr:uno', '--verbose']);
+    expect(spawnArgs[spawnArgs.length - 1]).toBe(sketch);
+    expect(spawnArgs).toContain('--output-dir');
     expect(result.success).toBe(true);
     expect(result.memory.flash).toEqual({ used: 924, percent: 2, max: 32256 });
     expect(result.summary).toEqual([
@@ -177,5 +185,60 @@ describe('ArduinoService build jobs', () => {
     expect(result.code).toBe('TIMEOUT');
     expect(result.title).toBe('The build stopped responding');
     expect(result.hint).toMatch(/Nothing was printed/);
+  });
+
+  it('a successful compile writes firmware into the cache via the output-dir', async () => {
+    // The fake compile succeeds and writes Blink.ino.hex into --output-dir before exiting.
+    spawn.mockImplementationOnce((cli, args) => {
+      const outDirIdx = args.indexOf('--output-dir');
+      const outDir = outDirIdx >= 0 ? args[outDirIdx + 1] : null;
+      const proc = fakeProcess([]);
+      setImmediate(async () => {
+        if (outDir) {
+          try { fs.mkdirSync(outDir, { recursive: true }); } catch {}
+          fs.writeFileSync(path.join(outDir, 'Blink.ino.hex'), ':00000001FF');
+        }
+        for (const [kind, value] of UNO_OK) {
+          if (kind === 'exit') { proc.emit('close', value); return; }
+          proc[kind === 'out' ? 'stdout' : 'stderr'].emit('data', Buffer.from(value));
+          await new Promise((r) => setImmediate(r));
+        }
+      });
+      return proc;
+    });
+    // compile() triggers _compileJob
+    await service.compile(sketch, 'arduino:avr:uno');
+    expect(spawn).toHaveBeenCalledTimes(1);
+    // Now compileHex should hit the firmware cache (no second spawn)
+    service.autoInstallLibraries = false;
+    const hexResult = await service.compileHex(sketch, 'arduino:avr:uno');
+    expect(hexResult.success).toBe(true);
+    expect(hexResult.hex).toBe(':00000001FF');
+    expect(spawn).toHaveBeenCalledTimes(1); // still just the one
+  });
+
+  it('after a successful compile the --output-dir folder no longer exists', async () => {
+    let capturedOutputDir = null;
+    spawn.mockImplementationOnce((cli, args) => {
+      const outDirIdx = args.indexOf('--output-dir');
+      capturedOutputDir = outDirIdx >= 0 ? args[outDirIdx + 1] : null;
+      const proc = fakeProcess([]);
+      setImmediate(async () => {
+        if (capturedOutputDir) {
+          try { fs.mkdirSync(capturedOutputDir, { recursive: true }); } catch {}
+          fs.writeFileSync(path.join(capturedOutputDir, 'Blink.ino.hex'), ':00000001FF');
+        }
+        for (const [kind, value] of UNO_OK) {
+          if (kind === 'exit') { proc.emit('close', value); return; }
+          proc[kind === 'out' ? 'stdout' : 'stderr'].emit('data', Buffer.from(value));
+          await new Promise((r) => setImmediate(r));
+        }
+      });
+      return proc;
+    });
+    await service.compile(sketch, 'arduino:avr:uno');
+    if (capturedOutputDir) {
+      expect(fs.existsSync(capturedOutputDir)).toBe(false);
+    }
   });
 });
