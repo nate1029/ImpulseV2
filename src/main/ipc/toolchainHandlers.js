@@ -41,7 +41,7 @@ function register(ipcMain, ctx) {
     installing = (async () => {
       try {
         const data = await toolchain.installExtraCore(String(key));
-        arduinoService.coreIndexed = false;
+        arduinoService.toolchainChanged();
         return { success: true, data };
       } catch (error) {
         return { success: false, error: error?.message ?? 'Install failed' };
@@ -58,7 +58,7 @@ function register(ipcMain, ctx) {
       try {
         const status = await toolchain.setup();
         if (status.cli) arduinoService.cliPath = status.cli.path;
-        arduinoService.coreIndexed = false;
+        arduinoService.toolchainChanged();
         return { success: true, data: status };
       } catch (error) {
         return { success: false, error: error?.message ?? 'Setup failed' };

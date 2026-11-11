@@ -41,10 +41,10 @@ function coded(message, code, { title = null, hint = '' } = {}) {
 
 class ArduinoService {
   /**
-   * @param {{ cliPath?: string|null, platformio?: PlatformIO }} [opts] the arduino-cli to run (see
+   * @param {{ cliPath?: string|null, platformio?: PlatformIO, cacheDir?: string|null, serialList?: Function|null }} [opts] the arduino-cli to run (see
    *   services/toolchain.js); sketches inside a PlatformIO project are built with `pio` instead
    */
-  constructor({ cliPath = null, platformio = new PlatformIO() } = {}) {
+  constructor({ cliPath = null, platformio = new PlatformIO(), cacheDir = null, serialList = null } = {}) {
     // GUI-launched apps on macOS don't inherit the shell PATH, so the
     // toolchain service resolves an absolute path; PATH lookup is the fallback.
     this.cliPath = cliPath || 'arduino-cli';
@@ -64,6 +64,30 @@ class ArduinoService {
     this.timeouts = { compileIdleMs: COMPILE_IDLE_MS, compileMaxMs: COMPILE_MAX_MS, uploadIdleMs: UPLOAD_IDLE_MS, uploadMaxMs: UPLOAD_MAX_MS };
     this.coreIndexed = false;
     this.platformio = platformio;
+    /** Where small caches live on disk (the app's userData); null in tests: memory only. */
+    this.cacheDir = cacheDir;
+    /** Lists serial ports without arduino-cli. Injected in tests. */
+    this._serialList = serialList || (() => require('serialport').SerialPort.list());
+    /** USB vid:pid -> { board, boards } as arduino-cli identified it. */
+    this._portIdentity = new Map();
+    this._identifying = null;
+    this._identifyAfter = 0;
+    /** The board list, once read. */
+    this._boards = null;
+    /** Source hash -> firmware for the simulator (see _sourceKey). */
+    this._firmware = new Map();
+    this._indexing = null;
+  }
+
+  /** A core or library was installed or removed: everything derived from them is stale. */
+  toolchainChanged() {
+    this.coreIndexed = false;
+    this._boards = null;
+    this._firmware.clear();
+    this._portIdentity.clear();
+    this._identifyAfter = 0;
+    this._optionCache?.clear();
+    if (this.cacheDir) fs.rm(path.join(this.cacheDir, 'boards.json'), { force: true }).catch(() => {});
   }
 
   /** The PlatformIO project a sketch path belongs to, or null for an Arduino sketch. */
@@ -102,6 +126,9 @@ class ArduinoService {
       proc.stderr.on('data', (data) => { stderr += data.toString(); });
 
       proc.on('close', (code) => {
+        if (code === 0 && (args[0] === 'lib' || args[0] === 'core') && (args[1] === 'install' || args[1] === 'uninstall' || args[1] === 'upgrade')) {
+          this.toolchainChanged();
+        }
         finish(code === 0 ? { success: true, stdout, stderr } : { success: false, stdout, stderr, code });
       });
 
@@ -1201,6 +1228,7 @@ class ArduinoService {
       proc.stderr.on('data', d => { stderr += d.toString(); });
       proc.on('close', code => {
         if (code === 0) {
+          this.toolchainChanged();
           resolve({ success: true, output: stdout + stderr });
         } else {
           reject(new Error(stderr || stdout || `Install failed with code ${code}`));
@@ -1325,6 +1353,7 @@ class ArduinoService {
       proc.stderr.on('data', d => { stderr += d.toString(); });
       proc.on('close', code => {
         if (code === 0) {
+          this.toolchainChanged();
           this.coreIndexed = true;
           resolve({ success: true, output: stdout + stderr });
         } else {

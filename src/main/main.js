@@ -439,7 +439,7 @@ app.whenReady().then(() => {
     managedDir: path.join(app.getPath('userData'), 'toolchain'),
     ignoreSystem: process.env.IMPULSE_TOOLCHAIN_ISOLATED === '1'
   });
-  arduinoService = new ArduinoService({ cliPath: toolchain.findCli()?.path || null });
+  arduinoService = new ArduinoService({ cliPath: toolchain.findCli()?.path || null, cacheDir: app.getPath('userData') });
   // Builds and uploads stream to the window as they run (the IDE console, chat mode's build card).
   arduinoService.jobs.on('event', (ev) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('build:event', ev);
