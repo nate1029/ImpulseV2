@@ -267,4 +267,44 @@ describe('ArduinoService', () => {
       }
     });
   });
+
+  // ===== ensureCoreIndexed =====
+  describe('ensureCoreIndexed', () => {
+    const os = require('os');
+    const fsp = require('fs').promises;
+    const pathMod = require('path');
+
+    it('no cacheDir: runCommand called once; wait:true leaves coreIndexed true', async () => {
+      let runCalls = 0;
+      const svc = new ArduinoService();
+      svc.runCommand = async (args) => { runCalls++; return { success: true, stdout: '', stderr: '' }; };
+      // non-waiting call resolves without waiting
+      svc.ensureCoreIndexed();
+      await svc.ensureCoreIndexed({ wait: true });
+      expect(svc.coreIndexed).toBe(true);
+      expect(runCalls).toBe(1);
+    });
+
+    it('with fresh stamp: does not call runCommand', async () => {
+      const dir = await fsp.mkdtemp(pathMod.join(os.tmpdir(), 'impulse-idx-'));
+      const stamp = pathMod.join(dir, 'core-index.stamp');
+      await fsp.writeFile(stamp, '');
+      let runCalls = 0;
+      const svc = new ArduinoService({ cacheDir: dir });
+      svc.runCommand = async () => { runCalls++; return { success: true, stdout: '', stderr: '' }; };
+      await svc.ensureCoreIndexed({ wait: true });
+      expect(runCalls).toBe(0);
+      await fsp.rm(dir, { recursive: true, force: true });
+    });
+
+    it('with no stamp: stamp file is created after wait:true', async () => {
+      const dir = await fsp.mkdtemp(pathMod.join(os.tmpdir(), 'impulse-idx-'));
+      const svc = new ArduinoService({ cacheDir: dir });
+      svc.runCommand = async () => ({ success: true, stdout: '', stderr: '' });
+      await svc.ensureCoreIndexed({ wait: true });
+      const stamp = pathMod.join(dir, 'core-index.stamp');
+      await expect(fsp.access(stamp)).resolves.toBeUndefined();
+      await fsp.rm(dir, { recursive: true, force: true });
+    });
+  });
 });

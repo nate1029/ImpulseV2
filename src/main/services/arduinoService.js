@@ -24,6 +24,8 @@ const { extraCoreFor } = require('./toolchain');
 // A build is stopped when it prints nothing for this long (a first ESP32 build
 // can legitimately take several minutes while the core compiles) or runs past the maximum.
 const COMPILE_IDLE_MS = 180_000;
+// The package index is refreshed at most this often.
+const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const COMPILE_MAX_MS = 20 * 60_000;
 const UPLOAD_IDLE_MS = 90_000;
 const UPLOAD_MAX_MS = 15 * 60_000;
@@ -152,15 +154,30 @@ class ArduinoService {
     }
   }
 
-  async ensureCoreIndexed() {
-    if (this.coreIndexed) return;
-    
-    try {
-      await this.runCommand(['core', 'update-index']);
-      this.coreIndexed = true;
-    } catch (error) {
-      console.warn('Failed to update core index:', error.message);
+  /**
+   * Refresh arduino-cli's package index when it is older than a day. Runs in
+   * the background; pass { wait: true } where a fresh index is the point
+   * (Boards Manager search).
+   */
+  ensureCoreIndexed({ wait = false } = {}) {
+    if (this.coreIndexed) return Promise.resolve();
+    if (!this._indexing) {
+      this._indexing = (async () => {
+        const stamp = this.cacheDir ? path.join(this.cacheDir, 'core-index.stamp') : null;
+        if (stamp) {
+          try {
+            const { mtimeMs } = await fs.stat(stamp);
+            if (Date.now() - mtimeMs < INDEX_MAX_AGE_MS) { this.coreIndexed = true; return; }
+          } catch { /* no stamp yet */ }
+        }
+        const res = await this.runCommand(['core', 'update-index'], { timeout: 120000 });
+        if (res.success) {
+          this.coreIndexed = true;
+          if (stamp) await fs.writeFile(stamp, '').catch(() => {});
+        }
+      })().finally(() => { this._indexing = null; });
     }
+    return wait ? this._indexing : Promise.resolve();
   }
 
   // ==================== 3️⃣ Output Parser ====================
@@ -348,8 +365,6 @@ class ArduinoService {
    * Uses spawn for large outputs to avoid buffer overflow
    */
   async listBoards() {
-    await this.ensureCoreIndexed();
-    
     try {
       // Use spawn for large outputs to handle buffer issues
       const boards = await this.listBoardsWithSpawn();
@@ -665,7 +680,7 @@ class ArduinoService {
     if (!await this.checkCLI()) {
       throw coded('Arduino CLI is not available. Impulse installs it on first start; open Tools › Toolchain setup to repair it.', 'TOOLCHAIN');
     }
-    await this.ensureCoreIndexed();
+    if (this._indexing) await this._indexing;
     const run = async () => {
       job.stage('compiling');
       return this._runStreaming(job, ['compile', '--fqbn', boardFQBN, '--verbose', sketchPath], {
@@ -1319,7 +1334,7 @@ class ArduinoService {
    * Returns [{ id, name, latest, installed }] or similar.
    */
   async coreSearch(keyword = '') {
-    await this.ensureCoreIndexed();
+    await this.ensureCoreIndexed({ wait: true });
     const args = ['core', 'search', '--format', 'json'];
     if (keyword && String(keyword).trim()) args.push(String(keyword).trim());
     const result = await this.runCommand(args);
