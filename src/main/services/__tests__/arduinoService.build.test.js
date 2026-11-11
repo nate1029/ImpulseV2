@@ -195,7 +195,7 @@ describe('ArduinoService build jobs', () => {
       const proc = fakeProcess([]);
       setImmediate(async () => {
         if (outDir) {
-          try { fs.mkdirSync(outDir, { recursive: true }); } catch {}
+          try { fs.mkdirSync(outDir, { recursive: true }); } catch (_e) { /* already exists */ }
           fs.writeFileSync(path.join(outDir, 'Blink.ino.hex'), ':00000001FF');
         }
         for (const [kind, value] of UNO_OK) {
@@ -225,7 +225,7 @@ describe('ArduinoService build jobs', () => {
       const proc = fakeProcess([]);
       setImmediate(async () => {
         if (capturedOutputDir) {
-          try { fs.mkdirSync(capturedOutputDir, { recursive: true }); } catch {}
+          try { fs.mkdirSync(capturedOutputDir, { recursive: true }); } catch (_e) { /* already exists */ }
           fs.writeFileSync(path.join(capturedOutputDir, 'Blink.ino.hex'), ':00000001FF');
         }
         for (const [kind, value] of UNO_OK) {

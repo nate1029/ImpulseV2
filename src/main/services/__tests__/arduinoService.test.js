@@ -480,7 +480,7 @@ describe('ArduinoService', () => {
     it('no cacheDir: runCommand called once; wait:true leaves coreIndexed true', async () => {
       let runCalls = 0;
       const svc = new ArduinoService();
-      svc.runCommand = async (args) => { runCalls++; return { success: true, stdout: '', stderr: '' }; };
+      svc.runCommand = async (_args) => { runCalls++; return { success: true, stdout: '', stderr: '' }; };
       // non-waiting call resolves without waiting
       svc.ensureCoreIndexed();
       await svc.ensureCoreIndexed({ wait: true });
