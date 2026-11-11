@@ -445,7 +445,8 @@ class ToolExecutor {
 
   async executeListBoards() {
     const boards = await this.arduinoService.listBoards();
-    return { boards };
+    if (boards.length <= 150) return { boards };
+    return { boards: boards.slice(0, 150), total: boards.length, note: 'The first 150 are shown. Use search_boards to find any other board by name.' };
   }
 
   async executeListPorts() {

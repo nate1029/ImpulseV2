@@ -364,52 +364,62 @@ class ArduinoService {
    * List all installed boards using JSON output
    * Uses spawn for large outputs to avoid buffer overflow
    */
-  async listBoards() {
+  /**
+   * Every installed board, the common ones first. Answered from memory, then
+   * from <cacheDir>/boards.json, then from arduino-cli (slow: seconds).
+   * @param {{ refresh?: boolean }} [opts] refresh reads arduino-cli again
+   */
+  async listBoards({ refresh = false } = {}) {
+    if (!refresh) {
+      if (this._boards) return this._boards;
+      const cached = await this._readBoardCache();
+      if (cached) {
+        this._boards = cached;
+        // Bring the cache up to date for next time (a core installed outside Impulse).
+        this._refreshBoards().catch(() => {});
+        return cached;
+      }
+    }
+    const boards = await this._refreshBoards().catch(() => []);
+    return boards.length ? boards : this.getCommonBoards();
+  }
+
+  /** Read arduino-cli's board list, order it, remember it. Resolves [] when it cannot be read. */
+  async _refreshBoards() {
+    if (!this._boardsLoading) {
+      this._boardsLoading = (async () => {
+        const boards = await this.listBoardsWithSpawn();
+        if (!boards.length) return [];
+        const common = [
+          'arduino:avr:uno', 'arduino:avr:nano', 'arduino:avr:nano:cpu=atmega328old', 'arduino:avr:mega',
+          'arduino:avr:leonardo', 'esp32:esp32:esp32', 'esp32:esp32:esp32s3',
+          'esp8266:esp8266:nodemcuv2', 'esp8266:esp8266:generic',
+        ];
+        const seen = new Set();
+        const sorted = [];
+        const add = (b) => { if (b && !seen.has(b.fqbn)) { seen.add(b.fqbn); sorted.push(b); } };
+        for (const fqbn of common) add(boards.find((b) => b.fqbn === fqbn));
+        for (const b of boards) add(b);
+        this._boards = sorted;
+        if (this.cacheDir) {
+          await fs.writeFile(path.join(this.cacheDir, 'boards.json'), JSON.stringify({ at: Date.now(), boards: sorted })).catch(() => {});
+        }
+        // The index is refreshed after the list is read, never at the same time.
+        this.ensureCoreIndexed();
+        return sorted;
+      })().finally(() => { this._boardsLoading = null; });
+    }
+    return this._boardsLoading;
+  }
+
+  /** The cached board list, or null. */
+  async _readBoardCache() {
+    if (!this.cacheDir) return null;
     try {
-      // Use spawn for large outputs to handle buffer issues
-      const boards = await this.listBoardsWithSpawn();
-      
-      if (boards.length === 0) {
-        return this.getCommonBoards();
-      }
-      
-      // Limit to first 150 boards to prevent UI slowdown
-      const limitedBoards = boards.slice(0, 150);
-      
-      // Add common boards at the top if they exist
-      const commonFQBNs = [
-        'arduino:avr:uno',
-        'arduino:avr:nano',
-        'arduino:avr:nano:cpu=atmega328old',
-        'arduino:avr:mega',
-        'arduino:avr:leonardo',
-        'esp32:esp32:esp32',
-        'esp32:esp32:esp32s3',
-        'esp8266:esp8266:nodemcuv2',
-        'esp8266:esp8266:generic'
-      ];
-      
-      const sortedBoards = [];
-      
-      // Add common boards first
-      for (const fqbn of commonFQBNs) {
-        const found = limitedBoards.find(b => b.fqbn === fqbn);
-        if (found && !sortedBoards.some(b => b.fqbn === found.fqbn)) {
-          sortedBoards.push(found);
-        }
-      }
-      
-      // Add remaining boards
-      for (const board of limitedBoards) {
-        if (!sortedBoards.some(b => b.fqbn === board.fqbn)) {
-          sortedBoards.push(board);
-        }
-      }
-      
-      return sortedBoards;
-    } catch (error) {
-      console.error('Failed to list boards:', error.message);
-      return this.getCommonBoards();
+      const data = JSON.parse(await fs.readFile(path.join(this.cacheDir, 'boards.json'), 'utf8'));
+      return Array.isArray(data.boards) && data.boards.length ? data.boards : null;
+    } catch {
+      return null;
     }
   }
 

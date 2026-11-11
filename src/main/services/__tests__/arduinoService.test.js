@@ -268,6 +268,100 @@ describe('ArduinoService', () => {
     });
   });
 
+  // ===== listBoards =====
+  describe('listBoards', () => {
+    const os = require('os');
+    const fsp = require('fs').promises;
+    const pathMod = require('path');
+
+    function makeBoards(count) {
+      return Array.from({ length: count }, (_, i) => ({ name: `Board ${i}`, fqbn: `vendor:arch:board${i}` }));
+    }
+
+    it('returns all boards with common ones first', async () => {
+      const svc = new ArduinoService();
+      svc.ensureCoreIndexed = async () => {};
+      const extra = makeBoards(300);
+      const uno = { name: 'Arduino Uno', fqbn: 'arduino:avr:uno' };
+      // insert uno somewhere in the middle
+      extra.splice(150, 0, uno);
+      svc.listBoardsWithSpawn = async () => extra;
+      const boards = await svc.listBoards();
+      expect(boards.length).toBe(301);
+      expect(boards[0].fqbn).toBe('arduino:avr:uno');
+    });
+
+    it('does not call listBoardsWithSpawn on second call', async () => {
+      let spawnCalls = 0;
+      const svc = new ArduinoService();
+      svc.ensureCoreIndexed = async () => {};
+      svc.listBoardsWithSpawn = async () => { spawnCalls++; return [{ name: 'Uno', fqbn: 'arduino:avr:uno' }]; };
+      await svc.listBoards();
+      await svc.listBoards();
+      expect(spawnCalls).toBe(1);
+    });
+
+    it('with cacheDir: boards.json is written; new instance returns from cache and starts background refresh', async () => {
+      const dir = await fsp.mkdtemp(pathMod.join(os.tmpdir(), 'impulse-boards-'));
+      let spawnCalls = 0;
+      const svc = new ArduinoService({ cacheDir: dir });
+      svc.ensureCoreIndexed = async () => {};
+      svc.listBoardsWithSpawn = async () => { spawnCalls++; return [{ name: 'Uno', fqbn: 'arduino:avr:uno' }]; };
+      await svc.listBoards();
+      expect(spawnCalls).toBe(1);
+      await fsp.access(pathMod.join(dir, 'boards.json'));
+
+      // New instance reads from cache
+      const svc2 = new ArduinoService({ cacheDir: dir });
+      let spawn2 = 0;
+      svc2.ensureCoreIndexed = async () => {};
+      svc2.listBoardsWithSpawn = async () => { spawn2++; return []; };
+      const cached = await svc2.listBoards();
+      expect(cached[0].fqbn).toBe('arduino:avr:uno');
+      // give it a tick for background refresh to start
+      await new Promise((r) => setImmediate(r));
+      expect(spawn2).toBeGreaterThanOrEqual(1);
+
+      await fsp.rm(dir, { recursive: true, force: true });
+    });
+
+    it('listBoardsWithSpawn returns []: result equals getCommonBoards, nothing cached', async () => {
+      let spawnCalls = 0;
+      const svc = new ArduinoService();
+      svc.ensureCoreIndexed = async () => {};
+      svc.listBoardsWithSpawn = async () => { spawnCalls++; return []; };
+      const result = await svc.listBoards();
+      expect(result).toEqual(svc.getCommonBoards());
+      // second call must ask again (nothing was cached)
+      await svc.listBoards();
+      expect(spawnCalls).toBe(2);
+    });
+
+    it('after toolchainChanged(): next call asks listBoardsWithSpawn again and boards.json is deleted', async () => {
+      const dir = await fsp.mkdtemp(pathMod.join(os.tmpdir(), 'impulse-boards-'));
+      let spawnCalls = 0;
+      const svc = new ArduinoService({ cacheDir: dir });
+      svc.ensureCoreIndexed = async () => {};
+      svc.listBoardsWithSpawn = async () => { spawnCalls++; return [{ name: 'Uno', fqbn: 'arduino:avr:uno' }]; };
+      await svc.listBoards();
+      expect(spawnCalls).toBe(1);
+
+      // toolchainChanged() deletes boards.json and clears the memory cache
+      svc.toolchainChanged();
+      // give the async rm a moment to complete
+      await new Promise((r) => setTimeout(r, 100));
+      let exists = true;
+      try { await fsp.access(pathMod.join(dir, 'boards.json')); } catch { exists = false; }
+      expect(exists).toBe(false);
+
+      // next listBoards() call asks listBoardsWithSpawn again
+      await svc.listBoards();
+      expect(spawnCalls).toBe(2);
+
+      await fsp.rm(dir, { recursive: true, force: true });
+    });
+  });
+
   // ===== ensureCoreIndexed =====
   describe('ensureCoreIndexed', () => {
     const os = require('os');
