@@ -150,6 +150,98 @@ describe('ArduinoService', () => {
     });
   });
 
+  // ===== listPorts (OS-level) =====
+  describe('listPorts', () => {
+    function makeService(listerFn) {
+      return new ArduinoService({ serialList: listerFn });
+    }
+
+    it('identifies a USB device on first call, returns both ports correctly', async () => {
+      let cliCalls = 0;
+      const svc = makeService(async () => [
+        { path: 'COM7', vendorId: '2341', productId: '0043' },
+        { path: 'COM3' },
+      ]);
+      svc._listPortsCli = async () => {
+        cliCalls++;
+        return [{ port: 'COM7', vid: '0x2341', pid: '0x0043', board: 'Arduino Uno', boards: [{ name: 'Arduino Uno', fqbn: 'arduino:avr:uno' }] }];
+      };
+      const ports = await svc.listPorts();
+      const com7 = ports.find((p) => p.port === 'COM7');
+      const com3 = ports.find((p) => p.port === 'COM3');
+      expect(com7.vid).toBe('0x2341');
+      expect(com7.board).toBe('Arduino Uno');
+      expect(com7.boards).toEqual([{ name: 'Arduino Uno', fqbn: 'arduino:avr:uno' }]);
+      expect(com3.vid).toBeNull();
+      expect(com3.board).toBe('Unknown');
+      expect(cliCalls).toBe(1);
+    });
+
+    it('does not call _listPortsCli on second call for already-known device', async () => {
+      let cliCalls = 0;
+      const svc = makeService(async () => [{ path: 'COM7', vendorId: '2341', productId: '0043' }]);
+      svc._listPortsCli = async () => {
+        cliCalls++;
+        return [{ port: 'COM7', vid: '0x2341', pid: '0x0043', board: 'Arduino Uno', boards: [] }];
+      };
+      await svc.listPorts();
+      await svc.listPorts();
+      expect(cliCalls).toBe(1);
+    });
+
+    it('normalises uppercase vendor/product ids to lowercase 0x-prefixed strings', async () => {
+      const svc = makeService(async () => [{ path: 'COM5', vendorId: '1A86', productId: '7523' }]);
+      svc._listPortsCli = async () => [{ port: 'COM5', vid: '0x1a86', pid: '0x7523', board: 'CH340', boards: [] }];
+      const ports = await svc.listPorts();
+      expect(ports[0].vid).toBe('0x1a86');
+      expect(ports[0].pid).toBe('0x7523');
+    });
+
+    it('never calls _listPortsCli when all ports have no vendorId', async () => {
+      let cliCalls = 0;
+      const svc = makeService(async () => [{ path: 'COM1' }, { path: 'COM2' }]);
+      svc._listPortsCli = async () => { cliCalls++; return []; };
+      await svc.listPorts();
+      expect(cliCalls).toBe(0);
+    });
+
+    it('falls back to _listPortsCli when serialList throws', async () => {
+      let cliCalls = 0;
+      const svc = makeService(async () => { throw new Error('no serialport'); });
+      svc._listPortsCli = async () => { cliCalls++; return [{ port: 'COM9', board: 'x', boards: [] }]; };
+      const ports = await svc.listPorts();
+      expect(cliCalls).toBe(1);
+      expect(ports[0].port).toBe('COM9');
+    });
+
+    it('returns ports with board Unknown when _listPortsCli rejects, and second call does not call it again', async () => {
+      let cliCalls = 0;
+      const svc = makeService(async () => [{ path: 'COM7', vendorId: '2341', productId: '0043' }]);
+      svc._listPortsCli = async () => { cliCalls++; throw new Error('cli error'); };
+      const ports = await svc.listPorts();
+      expect(ports[0].board).toBe('Unknown');
+      expect(cliCalls).toBe(1);
+      // Second immediate call: _identifyAfter is set, so _listPortsCli not called again
+      svc._identifyAfter = Date.now() + 30000;
+      await svc.listPorts();
+      expect(cliCalls).toBe(1);
+    });
+
+    it('after toolchainChanged(), the next call asks _listPortsCli again', async () => {
+      let cliCalls = 0;
+      const svc = makeService(async () => [{ path: 'COM7', vendorId: '2341', productId: '0043' }]);
+      svc._listPortsCli = async () => {
+        cliCalls++;
+        return [{ port: 'COM7', vid: '0x2341', pid: '0x0043', board: 'Arduino Uno', boards: [] }];
+      };
+      await svc.listPorts();
+      expect(cliCalls).toBe(1);
+      svc.toolchainChanged();
+      await svc.listPorts();
+      expect(cliCalls).toBe(2);
+    });
+  });
+
   // ===== Common Boards Fallback =====
   describe('getCommonBoards', () => {
     it('should return a non-empty array of boards', () => {

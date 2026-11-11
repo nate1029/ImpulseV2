@@ -476,13 +476,45 @@ class ArduinoService {
   }
 
   /**
-   * List connected boards/ports using JSON output
+   * Connected ports, from the operating system (milliseconds). arduino-cli is
+   * asked which board a USB device is only the first time its vid:pid is seen.
+   * Same shape as before: { port, protocol, board, vid, pid, boards }.
    */
+  async listPorts() {
+    let raw;
+    try {
+      raw = await this._serialList();
+    } catch {
+      return this._listPortsCli();
+    }
+    const hex = (v) => (v ? `0x${String(v).toLowerCase().replace(/^0x/, '')}` : null);
+    const keyOf = (vid, pid) => `${String(vid).toLowerCase()}:${String(pid).toLowerCase()}`;
+    const ports = raw.map((p) => ({ port: p.path, protocol: 'serial', board: 'Unknown', vid: hex(p.vendorId), pid: hex(p.productId), boards: [] }));
+    const unknown = ports.some((p) => p.vid && !this._portIdentity.has(keyOf(p.vid, p.pid)));
+    if (unknown && Date.now() >= this._identifyAfter) {
+      if (!this._identifying) this._identifying = this._listPortsCli().finally(() => { this._identifying = null; });
+      try {
+        const known = await this._identifying;
+        for (const k of known) if (k.vid) this._portIdentity.set(keyOf(k.vid, k.pid), { board: k.board, boards: k.boards });
+        // arduino-cli answered and still does not know these: stop asking.
+        for (const p of ports) if (p.vid && !this._portIdentity.has(keyOf(p.vid, p.pid))) this._portIdentity.set(keyOf(p.vid, p.pid), { board: 'Unknown', boards: [] });
+      } catch {
+        // arduino-cli could not be asked: show the ports anyway, try again in a while.
+        this._identifyAfter = Date.now() + 30000;
+      }
+    }
+    for (const p of ports) {
+      const id = p.vid ? this._portIdentity.get(keyOf(p.vid, p.pid)) : null;
+      if (id) { p.board = id.board; p.boards = id.boards; }
+    }
+    return ports;
+  }
+
   /**
    * Connected ports. Throws when arduino-cli fails, so callers can tell
    * "no boards plugged in" apart from "couldn't ask".
    */
-  async listPorts() {
+  async _listPortsCli() {
     let result = await this.runCommand(['board', 'list', '--format', 'json']);
     if (!result.success) {
       // board list can fail transiently while another CLI call holds the lock.
