@@ -536,5 +536,125 @@ describe('ArduinoService', () => {
       const result = await svc._rpc('BoardDetails', {});
       expect(result).toBeNull();
     });
+
+    // Task 1 tests
+    function makeSvc(replies = {}) {
+      const daemon = {
+        ready: jest.fn(),
+        restart: jest.fn(),
+        call: jest.fn(async (method) => {
+          if (method in replies) return replies[method];
+          return Promise.reject(new Error('down'));
+        }),
+      };
+      daemon.ready.mockResolvedValue({ client: {}, instance: { id: 1 } });
+      const svc = new ArduinoService({ daemon });
+      return { svc, daemon };
+    }
+
+    it('boardOptions: daemon reply is mapped; runCommand not called', async () => {
+      const { svc } = makeSvc({
+        BoardDetails: {
+          config_options: [{
+            option: 'PartitionScheme',
+            option_label: 'Partition Scheme',
+            values: [
+              { value: 'default', value_label: 'Default', selected: true },
+              { value: 'huge_app', value_label: 'Huge APP', selected: false },
+            ],
+          }],
+          programmers: [],
+        },
+      });
+      svc.runCommand = jest.fn();
+      const opts = await svc.boardOptions('esp32:esp32:esp32');
+      expect(opts).toEqual([{
+        option: 'PartitionScheme',
+        label: 'Partition Scheme',
+        values: [
+          { value: 'default', label: 'Default', isDefault: true },
+          { value: 'huge_app', label: 'Huge APP', isDefault: false },
+        ],
+      }]);
+      expect(svc.runCommand).not.toHaveBeenCalled();
+    });
+
+    it('boardOptions fallback: when call rejects, runCommand is called', async () => {
+      const { svc } = makeSvc({}); // BoardDetails not in replies => rejects
+      svc.runCommand = jest.fn().mockResolvedValue({ success: false });
+      await svc.boardOptions('esp32:esp32:esp32');
+      expect(svc.runCommand).toHaveBeenCalledWith(
+        expect.arrayContaining(['board', 'details', '-b', 'esp32:esp32:esp32', '--format', 'json'])
+      );
+    });
+
+    it('listProgrammers: daemon reply maps programmers', async () => {
+      const { svc } = makeSvc({
+        BoardDetails: { programmers: [{ id: 'usbtinyisp', name: 'USBtinyISP' }], config_options: [] },
+      });
+      svc.runCommand = jest.fn();
+      const pgms = await svc.listProgrammers('arduino:avr:uno');
+      expect(pgms).toEqual([{ id: 'usbtinyisp', name: 'USBtinyISP' }]);
+      expect(svc.runCommand).not.toHaveBeenCalled();
+    });
+
+    it('libList: daemon reply is mapped; category defaults to Uncategorized', async () => {
+      const { svc } = makeSvc({
+        LibraryList: {
+          installed_libraries: [{
+            library: { name: 'DHT sensor library', version: '1.4.4', install_dir: '/libs/DHT' },
+          }],
+        },
+      });
+      svc.runCommand = jest.fn();
+      const result = await svc.libList();
+      expect(result.installed_libraries[0]).toMatchObject({
+        name: 'DHT sensor library',
+        version: '1.4.4',
+        install_dir: '/libs/DHT',
+        category: 'Uncategorized',
+      });
+      expect(svc.runCommand).not.toHaveBeenCalled();
+    });
+
+    it('coreList from daemon: only platforms with installed_version returned', async () => {
+      const { svc } = makeSvc({
+        PlatformSearch: {
+          search_output: [
+            { metadata: { id: 'arduino:avr' }, installed_version: '1.8.6', releases: { '1.8.6': { name: 'Arduino AVR Boards' } } },
+            { metadata: { id: 'esp32:esp32' }, installed_version: '', releases: {} },
+          ],
+        },
+      });
+      const cores = await svc.coreList();
+      expect(cores).toEqual([{ id: 'arduino:avr', name: 'Arduino AVR Boards', installed: '1.8.6' }]);
+    });
+
+    it('coreList fallback with arduino-cli 1.x JSON', async () => {
+      const { svc } = makeSvc({}); // PlatformSearch rejects
+      svc.runCommand = jest.fn().mockResolvedValue({
+        success: true,
+        stdout: JSON.stringify({ platforms: [{ id: 'arduino:avr', installed_version: '1.8.6', releases: { '1.8.6': { name: 'Arduino AVR Boards' } } }] }),
+      });
+      const cores = await svc.coreList();
+      expect(cores).toEqual([{ id: 'arduino:avr', name: 'Arduino AVR Boards', installed: '1.8.6' }]);
+    });
+
+    it('listBoards with daemon reply: returns those boards; listBoardsWithSpawn not called', async () => {
+      const { svc } = makeSvc({
+        BoardListAll: { boards: [{ name: 'Arduino Uno', fqbn: 'arduino:avr:uno' }] },
+      });
+      svc.listBoardsWithSpawn = jest.fn();
+      const boards = await svc.listBoards({ refresh: true });
+      expect(boards.some((b) => b.fqbn === 'arduino:avr:uno')).toBe(true);
+      expect(svc.listBoardsWithSpawn).not.toHaveBeenCalled();
+    });
+
+    it('listBoards: empty daemon reply falls back to listBoardsWithSpawn', async () => {
+      const { svc } = makeSvc({ BoardListAll: { boards: [] } });
+      svc.listBoardsWithSpawn = jest.fn().mockResolvedValue([{ name: 'Arduino Uno', fqbn: 'arduino:avr:uno' }]);
+      await svc.listBoards({ refresh: true });
+      expect(svc.listBoardsWithSpawn).toHaveBeenCalled();
+    });
   });
 });

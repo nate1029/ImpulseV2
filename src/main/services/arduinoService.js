@@ -408,7 +408,9 @@ class ArduinoService {
   async _refreshBoards() {
     if (!this._boardsLoading) {
       this._boardsLoading = (async () => {
-        const boards = await this.listBoardsWithSpawn();
+        const reply = await this._rpc('BoardListAll', { search_args: [], include_hidden_boards: false });
+        const fromDaemon = (reply?.boards || []).filter((b) => b.fqbn && b.name).map((b) => ({ name: b.name, fqbn: b.fqbn }));
+        const boards = fromDaemon.length ? fromDaemon : await this.listBoardsWithSpawn();
         if (!boards.length) return [];
         const common = [
           'arduino:avr:uno', 'arduino:avr:nano', 'arduino:avr:nano:cpu=atmega328old', 'arduino:avr:mega',
@@ -1164,6 +1166,19 @@ class ArduinoService {
     return { success: true, archivePath: destinationZip };
   }
 
+  /** `board details` for a board: from the daemon, else from arduino-cli. Null when neither answers. */
+  async _boardDetails(fqbn) {
+    const reply = await this._rpc('BoardDetails', { fqbn });
+    if (reply) return reply;
+    const result = await this.runCommand(['board', 'details', '-b', fqbn, '--format', 'json']);
+    if (!result.success) return null;
+    try {
+      return JSON.parse(result.stdout);
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * A board's menu options (USB CDC On Boot, Flash Size, PSRAM, CPU…), as
    * Arduino IDE shows them under Tools.
@@ -1174,20 +1189,15 @@ class ArduinoService {
     if (!this.validateFQBN(base)) return [];
     this._optionCache = this._optionCache || new Map();
     if (this._optionCache.has(base)) return this._optionCache.get(base);
-    const result = await this.runCommand(['board', 'details', '-b', base, '--format', 'json']);
-    if (!result.success) return [];
-    try {
-      const data = JSON.parse(result.stdout);
-      const options = (data.config_options || []).filter(o => o && o.option && Array.isArray(o.values)).map(o => ({
-        option: o.option,
-        label: o.option_label || o.option,
-        values: o.values.map(v => ({ value: v.value, label: v.value_label || v.value, isDefault: !!v.selected }))
-      }));
-      this._optionCache.set(base, options);
-      return options;
-    } catch {
-      return [];
-    }
+    const data = await this._boardDetails(base);
+    if (!data) return [];
+    const options = (data.config_options || []).filter(o => o && o.option && Array.isArray(o.values)).map(o => ({
+      option: o.option,
+      label: o.option_label || o.option,
+      values: o.values.map(v => ({ value: v.value, label: v.value_label || v.value, isDefault: !!v.selected }))
+    }));
+    this._optionCache.set(base, options);
+    return options;
   }
 
   /**
@@ -1196,14 +1206,9 @@ class ArduinoService {
    */
   async listProgrammers(boardFQBN) {
     if (!this.validateFQBN(boardFQBN)) return [];
-    const result = await this.runCommand(['board', 'details', '-b', boardFQBN, '--format', 'json']);
-    if (!result.success) return [];
-    try {
-      const data = JSON.parse(result.stdout);
-      return (data.programmers || []).filter(p => p && p.id).map(p => ({ id: p.id, name: p.name || p.id }));
-    } catch {
-      return [];
-    }
+    const data = await this._boardDetails(boardFQBN);
+    if (!data) return [];
+    return (data.programmers || []).filter(p => p && p.id).map(p => ({ id: p.id, name: p.name || p.id }));
   }
 
   /**
@@ -1368,29 +1373,30 @@ class ArduinoService {
    * List installed libraries. Returns { installed_libraries: [{ name, author, version, sentence, ... }] }
    */
   async libList() {
-    const result = await this.runCommand(['lib', 'list', '--format', 'json']);
-    if (!result.success) {
-      throw new Error(result.stderr || 'Library list failed');
-    }
-    try {
-      const data = JSON.parse(result.stdout);
-      const libs = (data.installed_libraries || []).map(item => {
-        const lib = item.library || item;
-        return {
-          name: lib.name,
-          author: lib.author || '',
-          version: lib.version || '',
-          sentence: lib.sentence || '',
-          paragraph: lib.paragraph || '',
-          category: lib.category || 'Uncategorized',
-          website: lib.website || '',
-          install_dir: lib.install_dir
-        };
-      });
-      return { installed_libraries: libs };
-    } catch (e) {
-      throw new Error(`Failed to parse lib list: ${e.message}`);
-    }
+    const reply = await this._rpc('LibraryList');
+    const data = reply || await (async () => {
+      const result = await this.runCommand(['lib', 'list', '--format', 'json']);
+      if (!result.success) throw new Error(result.stderr || 'Library list failed');
+      try {
+        return JSON.parse(result.stdout);
+      } catch (e) {
+        throw new Error(`Failed to parse lib list: ${e.message}`);
+      }
+    })();
+    const libs = (data.installed_libraries || []).map(item => {
+      const lib = item.library || item;
+      return {
+        name: lib.name,
+        author: lib.author || '',
+        version: lib.version || '',
+        sentence: lib.sentence || '',
+        paragraph: lib.paragraph || '',
+        category: lib.category || 'Uncategorized',
+        website: lib.website || '',
+        install_dir: lib.install_dir
+      };
+    });
+    return { installed_libraries: libs };
   }
 
   /**
@@ -1442,22 +1448,25 @@ class ArduinoService {
     }).filter(p => p.id);
   }
 
+  /** One installed platform as the Boards Manager shows it. Accepts the daemon's and the CLI's shape. */
+  _installedCore(p) {
+    const id = p.metadata?.id || p.id || p.platform?.id || p.name;
+    const installed = p.installed_version || p.installed || p.version || '';
+    return { id, name: p.releases?.[installed]?.name || p.name || p.platform?.name || id, installed };
+  }
+
   /**
-   * List installed cores. Returns array of { id, name, installed, latest }.
+   * List installed cores. Returns array of { id, name, installed }.
    */
   async coreList() {
+    const reply = await this._rpc('PlatformSearch', { search_args: '', manually_installed: true });
+    if (reply) return (reply.search_output || []).filter((p) => p.installed_version).map((p) => this._installedCore(p));
     const result = await this.runCommand(['core', 'list', '--format', 'json']);
-    if (!result.success) {
-      return [];
-    }
+    if (!result.success) return [];
     try {
       const data = JSON.parse(result.stdout);
       const raw = Array.isArray(data) ? data : (data?.installed_platforms || data?.platforms || []);
-      return Array.isArray(raw) ? raw.map(p => ({
-        id: p.id || p.platform?.id || p.name,
-        name: p.name || p.platform?.name || p.id,
-        installed: p.installed || p.version || ''
-      })) : [];
+      return Array.isArray(raw) ? raw.map((p) => this._installedCore(p)) : [];
     } catch (e) {
       console.warn('Parse core list:', e.message);
       return [];
