@@ -19,6 +19,7 @@ const explicitProfile = app.commandLine.hasSwitch('user-data-dir');
 if (!explicitProfile && !hasAppData(app.getPath('userData')) && hasAppData(legacyUserData)) app.setPath('userData', legacyUserData);
 
 const ArduinoService = require('./services/arduinoService');
+const { ArduinoDaemon } = require('./services/arduinoDaemon');
 const SerialMonitor = require('./services/serialMonitor');
 const ErrorMemory = require('./services/errorMemory');
 const AIAgent = require('./services/ai/agent');
@@ -439,7 +440,9 @@ app.whenReady().then(() => {
     managedDir: path.join(app.getPath('userData'), 'toolchain'),
     ignoreSystem: process.env.IMPULSE_TOOLCHAIN_ISOLATED === '1'
   });
-  arduinoService = new ArduinoService({ cliPath: toolchain.findCli()?.path || null, cacheDir: app.getPath('userData') });
+  const cliPath = toolchain.findCli()?.path || null;
+  arduinoService = new ArduinoService({ cliPath, cacheDir: app.getPath('userData'), daemon: new ArduinoDaemon({ cliPath: cliPath || 'arduino-cli' }) });
+  arduinoService.daemon.warm();
   // Builds and uploads stream to the window as they run (the IDE console, chat mode's build card).
   arduinoService.jobs.on('event', (ev) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('build:event', ev);
@@ -726,6 +729,7 @@ function setupLearning() {
 
 app.on('will-quit', () => {
   esp32sim?.stopAll();
+  arduinoService?.daemon?.stop();
 });
 
 app.on('window-all-closed', () => {

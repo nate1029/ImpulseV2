@@ -510,4 +510,31 @@ describe('ArduinoService', () => {
       await fsp.rm(dir, { recursive: true, force: true });
     });
   });
+
+  describe('daemon', () => {
+    function fakeDaemon(overrides = {}) {
+      return { ready: jest.fn(), call: jest.fn(), restart: jest.fn(), ...overrides };
+    }
+
+    it('toolchainChanged() calls daemon.restart() once', () => {
+      const daemon = fakeDaemon();
+      const svc = new ArduinoService({ daemon });
+      svc.toolchainChanged();
+      expect(daemon.restart).toHaveBeenCalledTimes(1);
+    });
+
+    it('_rpc resolves null when daemon.call rejects', async () => {
+      const daemon = fakeDaemon({ call: jest.fn().mockRejectedValue(new Error('down')) });
+      const svc = new ArduinoService({ daemon });
+      daemon.ready.mockResolvedValue({ client: {}, instance: { id: 1 } });
+      const result = await svc._rpc('BoardDetails', {});
+      expect(result).toBeNull();
+    });
+
+    it('_rpc resolves null with no daemon', async () => {
+      const svc = new ArduinoService();
+      const result = await svc._rpc('BoardDetails', {});
+      expect(result).toBeNull();
+    });
+  });
 });

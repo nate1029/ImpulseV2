@@ -1,0 +1,79 @@
+// The part of arduino-cli's gRPC interface Impulse calls, written from its
+// field names and numbers (arduino-cli 1.x, package cc.arduino.cli.commands.v1).
+// Fields Impulse does not read are left out; protobuf skips them on the wire.
+syntax = "proto3";
+package cc.arduino.cli.commands.v1;
+
+service ArduinoCoreService {
+  rpc Create(CreateRequest) returns (CreateResponse);
+  rpc Init(InitRequest) returns (stream InitResponse);
+  rpc Version(VersionRequest) returns (VersionResponse);
+  rpc BoardDetails(BoardDetailsRequest) returns (BoardDetailsResponse);
+  rpc BoardListAll(BoardListAllRequest) returns (BoardListAllResponse);
+  rpc PlatformSearch(PlatformSearchRequest) returns (PlatformSearchResponse);
+  rpc LibraryList(LibraryListRequest) returns (LibraryListResponse);
+  rpc Compile(CompileRequest) returns (stream CompileResponse);
+}
+
+message Instance { int32 id = 1; }
+message CreateRequest {}
+message CreateResponse { Instance instance = 1; }
+message InitRequest { Instance instance = 1; }
+message InitResponse {}
+message VersionRequest {}
+message VersionResponse { string version = 1; }
+
+message BoardDetailsRequest { Instance instance = 1; string fqbn = 2; }
+message BoardDetailsResponse {
+  string fqbn = 1;
+  string name = 2;
+  repeated ConfigOption config_options = 11;
+  repeated Programmer programmers = 13;
+}
+message ConfigOption { string option = 1; string option_label = 2; repeated ConfigValue values = 3; }
+message ConfigValue { string value = 1; string value_label = 2; bool selected = 3; }
+message Programmer { string platform = 1; string id = 2; string name = 3; }
+
+message BoardListAllRequest { Instance instance = 1; repeated string search_args = 2; bool include_hidden_boards = 3; }
+message BoardListAllResponse { repeated BoardListItem boards = 1; }
+message BoardListItem { string name = 1; string fqbn = 2; }
+
+message PlatformSearchRequest { Instance instance = 1; string search_args = 2; bool manually_installed = 3; }
+message PlatformSearchResponse { repeated PlatformSummary search_output = 1; }
+message PlatformSummary {
+  PlatformMetadata metadata = 1;
+  map<string, PlatformRelease> releases = 2;
+  string installed_version = 3;
+  string latest_version = 4;
+}
+message PlatformMetadata { string id = 1; }
+message PlatformRelease { string name = 1; string version = 2; }
+
+message LibraryListRequest { Instance instance = 1; }
+message LibraryListResponse { repeated InstalledLibrary installed_libraries = 1; }
+message InstalledLibrary { Library library = 1; }
+message Library {
+  string name = 1;
+  string author = 2;
+  string sentence = 4;
+  string paragraph = 5;
+  string website = 6;
+  string category = 7;
+  string install_dir = 10;
+  string version = 21;
+}
+
+message CompileRequest {
+  Instance instance = 1;
+  string fqbn = 2;
+  string sketch_path = 3;
+  repeated string build_properties = 8;
+  bool verbose = 10;
+  string export_dir = 18;
+}
+message CompileResponse {
+  oneof message {
+    bytes out_stream = 1;
+    bytes err_stream = 2;
+  }
+}

@@ -59,6 +59,7 @@ function register(ipcMain, ctx) {
         const status = await toolchain.setup();
         if (status.cli) arduinoService.cliPath = status.cli.path;
         arduinoService.toolchainChanged();
+        if (status.cli) arduinoService.daemon?.setCliPath(status.cli.path);
         return { success: true, data: status };
       } catch (error) {
         return { success: false, error: error?.message ?? 'Setup failed' };

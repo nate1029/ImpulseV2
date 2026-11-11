@@ -44,10 +44,10 @@ function coded(message, code, { title = null, hint = '' } = {}) {
 
 class ArduinoService {
   /**
-   * @param {{ cliPath?: string|null, platformio?: PlatformIO, cacheDir?: string|null, serialList?: Function|null }} [opts] the arduino-cli to run (see
+   * @param {{ cliPath?: string|null, platformio?: PlatformIO, cacheDir?: string|null, serialList?: Function|null, daemon?: object|null }} [opts] the arduino-cli to run (see
    *   services/toolchain.js); sketches inside a PlatformIO project are built with `pio` instead
    */
-  constructor({ cliPath = null, platformio = new PlatformIO(), cacheDir = null, serialList = null } = {}) {
+  constructor({ cliPath = null, platformio = new PlatformIO(), cacheDir = null, serialList = null, daemon = null } = {}) {
     // GUI-launched apps on macOS don't inherit the shell PATH, so the
     // toolchain service resolves an absolute path; PATH lookup is the fallback.
     this.cliPath = cliPath || 'arduino-cli';
@@ -80,6 +80,8 @@ class ArduinoService {
     /** Source hash -> firmware for the simulator (see _sourceKey). */
     this._firmware = new Map();
     this._indexing = null;
+    /** arduino-cli kept running (see arduinoDaemon.js); null: every call starts arduino-cli. */
+    this.daemon = daemon;
   }
 
   /** A core or library was installed or removed: everything derived from them is stale. */
@@ -91,6 +93,23 @@ class ArduinoService {
     this._identifyAfter = 0;
     this._optionCache?.clear();
     if (this.cacheDir) fs.rm(path.join(this.cacheDir, 'boards.json'), { force: true }).catch(() => {});
+    // The daemon loaded the old cores and libraries.
+    this.daemon?.restart();
+  }
+
+  /** The running daemon, or null: the caller then starts arduino-cli as before. */
+  async _session() {
+    return this.daemon ? this.daemon.ready().catch(() => null) : null;
+  }
+
+  /** The daemon's reply to one call, or null when it is off, down or the call failed. */
+  async _rpc(method, request = {}) {
+    if (!this.daemon) return null;
+    try {
+      return await this.daemon.call(method, request);
+    } catch {
+      return null;
+    }
   }
 
   /** The PlatformIO project a sketch path belongs to, or null for an Arduino sketch. */
