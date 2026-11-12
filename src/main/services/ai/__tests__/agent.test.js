@@ -411,4 +411,30 @@ describe('AIAgent', () => {
       expect(result.source).toBe('memory');
     });
   });
+
+  describe('project files in user content', () => {
+    it('puts files= and open= when sketch has multiple files', async () => {
+      const agent = createAgent();
+      agent.registerProvider('mock', MockProvider);
+      agent.setProvider('mock', 'key');
+      let seen = null;
+      agent.currentProvider.chat = async (msgs) => { seen = msgs; return { content: 'ok', toolCalls: [] }; };
+      await agent.processQuery('fix it', { projectFiles: ['a.ino', 'b.h'], openFile: 'b.h' }, 'ask');
+      const userMsg = seen.find((m) => m.role === 'user');
+      expect(userMsg.content).toContain('files=a.ino,b.h');
+      expect(userMsg.content).toContain('open=b.h');
+    });
+
+    it('omits files= and open= for a one-file sketch', async () => {
+      const agent = createAgent();
+      agent.registerProvider('mock', MockProvider);
+      agent.setProvider('mock', 'key');
+      let seen = null;
+      agent.currentProvider.chat = async (msgs) => { seen = msgs; return { content: 'ok', toolCalls: [] }; };
+      await agent.processQuery('blink', { projectFiles: ['solo.ino'], openFile: 'solo.ino' }, 'ask');
+      const userMsg = seen.find((m) => m.role === 'user');
+      expect(userMsg.content).not.toContain('files=');
+      expect(userMsg.content).not.toContain('open=');
+    });
+  });
 });

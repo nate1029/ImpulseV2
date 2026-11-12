@@ -261,6 +261,11 @@ class AIAgent {
     }
     if (context.selectedBoard) ctx.push(`board=${context.selectedBoard}`);
     if (context.selectedPort) ctx.push(`port=${context.selectedPort}`);
+    // Only for a sketch of several files: a one-file sketch reads as before.
+    if (Array.isArray(context.projectFiles) && context.projectFiles.length > 1) {
+      ctx.push(`files=${context.projectFiles.join(',')}`);
+      if (context.openFile) ctx.push(`open=${context.openFile}`);
+    }
 
     // Surface the most recent compilation result so the agent can see and act
     // on compile errors the user hit via the Verify button (not just via tools).

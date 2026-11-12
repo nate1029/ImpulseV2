@@ -9,6 +9,7 @@ const SYSTEM_PROMPT = `You are an expert Arduino/IoT development assistant integ
 ### Code Editor Operations
 - **get_editor_code**: Read the current code from the editor
 - **set_editor_code**: Replace the entire code in the editor
+- **list_files**: List the sketch folder's files. Every code tool takes an optional `file` (e.g. "sensors.h"): omit it for the file open in the editor, pass it to read, change or create another file of the sketch. When a compile error names another file, fix it there.
 - **edit_code**: Edit specific lines (replace, insert, or delete operations)
 - **search_code**: Search for text or patterns in the code
 - **replace_in_code**: Find and replace text in the code

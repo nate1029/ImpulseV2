@@ -130,22 +130,31 @@ const TOOL_SCHEMA = {
 
   GET_EDITOR_CODE: {
     name: 'get_editor_code',
-    description: 'Get the current code content from the editor. If the result is empty or whitespace-only, the user has no code yet—use set_editor_code to write code when they ask for it.',
+    description: 'Read code. Without file: the file open in the editor. With file: any file of the sketch folder (list_files shows them). If the result is empty or whitespace-only, the user has no code yet—use set_editor_code to write code when they ask for it.',
     parameters: {
       type: 'object',
-      properties: {}
+      properties: {
+        file: {
+          type: 'string',
+          description: 'A file of this sketch, relative to its folder (e.g. "sensors.h" or "src/driver.cpp"). Omit for the file open in the editor.'
+        }
+      }
     }
   },
 
   SET_EDITOR_CODE: {
     name: 'set_editor_code',
-    description: 'Replace the entire code content in the editor. Use when the editor is empty and the user asks for code, or after confirming replacement of existing code.',
+    description: 'Replace a whole file. Without file: the file open in the editor. With file: that file of the sketch folder, created when it does not exist (this is how a new .h or .cpp is made).',
     parameters: {
       type: 'object',
       properties: {
         code: {
           type: 'string',
           description: 'The new code to set in the editor'
+        },
+        file: {
+          type: 'string',
+          description: 'A file of this sketch, relative to its folder (e.g. "sensors.h" or "src/driver.cpp"). Omit for the file open in the editor.'
         }
       },
       required: ['code']
@@ -174,6 +183,10 @@ const TOOL_SCHEMA = {
         newCode: {
           type: 'string',
           description: 'New code to insert or replace with. Not needed for delete.'
+        },
+        file: {
+          type: 'string',
+          description: 'A file of this sketch, relative to its folder (e.g. "sensors.h" or "src/driver.cpp"). Omit for the file open in the editor.'
         }
       },
       required: ['operation', 'startLine']
@@ -194,6 +207,10 @@ const TOOL_SCHEMA = {
           type: 'boolean',
           description: 'Whether to treat searchText as a regex pattern',
           default: false
+        },
+        file: {
+          type: 'string',
+          description: 'A file of this sketch, relative to its folder, or "*" to search every file. Omit for the file open in the editor.'
         }
       },
       required: ['searchText']
@@ -218,9 +235,22 @@ const TOOL_SCHEMA = {
           type: 'boolean',
           description: 'Replace all occurrences or just the first',
           default: false
+        },
+        file: {
+          type: 'string',
+          description: 'A file of this sketch, relative to its folder (e.g. "sensors.h" or "src/driver.cpp"). Omit for the file open in the editor.'
         }
       },
       required: ['searchText', 'replaceText']
+    }
+  },
+
+  LIST_FILES: {
+    name: 'list_files',
+    description: 'List the source files of the open sketch folder (.ino, .h, .cpp…), with which one is open in the editor. Use it before reading or changing a file other than the open one.',
+    parameters: {
+      type: 'object',
+      properties: {}
     }
   },
 
@@ -401,7 +431,7 @@ const TOOL_SCHEMA = {
  * carries about half the schema tokens it used to.
  */
 const CORE_TOOL_NAMES = [
-  'get_current_state', 'get_editor_code', 'set_editor_code', 'edit_code', 'replace_in_code', 'search_code',
+  'get_current_state', 'get_editor_code', 'set_editor_code', 'edit_code', 'replace_in_code', 'search_code', 'list_files',
   'compile_sketch', 'upload_sketch', 'serial', 'libraries', 'get_board_info', 'get_component_guide', 'get_circuit', 'load_tools',
 ];
 
@@ -417,7 +447,7 @@ const DEBUG_TOOL_NAMES = [...CORE_TOOL_NAMES, ...TOOL_PACKS.memory];
 
 /** Plan mode reads the project and the hardware but changes nothing. */
 const PLAN_TOOL_NAMES = [
-  'get_editor_code', 'get_current_sketch_path', 'search_code', 'get_current_state', 'list_boards', 'list_ports',
+  'get_editor_code', 'list_files', 'get_current_sketch_path', 'search_code', 'get_current_state', 'list_boards', 'list_ports',
   'get_board_info', 'get_mcu_guide', 'get_component_guide', 'search_boards', 'search_memory',
   'get_circuit', 'libraries', 'read_docs',
 ];

@@ -17,7 +17,7 @@ const defaultFail = { success: false, error: 'Invalid input' };
  * @param {{ aiAgent: import('../services/ai/agent'), cloudAccount: import('../services/cloud/account').CloudAccount, uiState: Record<string, unknown> }} ctx
  */
 function register(ipcMain, ctx) {
-  const { aiAgent, cloudAccount, uiState } = ctx;
+  const { aiAgent, cloudAccount, uiState, projectFiles } = ctx;
 
   // Signing in, out or into another account: the model the server chose for
   // the old account no longer applies, and the lane needs the new token.
@@ -80,6 +80,8 @@ function register(ipcMain, ctx) {
     running = turn;
     try {
       const ctx = parsed.data.context || {};
+      // The sketch's other files, so the model knows they exist without asking.
+      const projectList = projectFiles ? await projectFiles.list().catch(() => []) : [];
       const enrichedContext = {
         ...parsed.data.context,
         currentBaudRate: uiState.currentBaudRate,
@@ -90,6 +92,8 @@ function register(ipcMain, ctx) {
         lastCompileResult: uiState.lastCompileResult ?? null,
         circuit: uiState.circuit ?? null,
         escalate: ctx.escalate ?? 0,
+        projectFiles: projectList.slice(0, 40).map((f) => f.file),
+        openFile: projectList.find((f) => f.open)?.file || null,
       };
       const effectiveMode = ['plan', 'ask', 'debug'].includes(parsed.data.mode) ? parsed.data.mode : 'agent';
       // Each step goes to the chat as it happens (the orb's label).

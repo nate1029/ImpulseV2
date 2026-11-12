@@ -78,8 +78,10 @@ describe('P0.2 fast-follow: editor rev-check guards lost updates', () => {
   });
 
   it('setEditorCode in main.js refuses stale writes with STALE_EDITOR', () => {
-    expect(mainJs).toMatch(/STALE_EDITOR/);
-    expect(mainJs).toMatch(/expectedRev[\s\S]*?!==\s*\(uiState\.editorRev/);
+    // STALE_EDITOR lives in projectFiles.js (main.js delegates to projectFiles.write)
+    const projectFilesJs = read(path.join(__dirname, '../services/projectFiles.js'));
+    expect(projectFilesJs).toMatch(/STALE_EDITOR/);
+    expect(projectFilesJs).toMatch(/expectedRev != null && expectedRev !== \(this\.uiState\.editorRev/);
   });
 
   it('main.js exposes getEditorRev UI callback alongside getEditorCode', () => {
@@ -87,8 +89,9 @@ describe('P0.2 fast-follow: editor rev-check guards lost updates', () => {
   });
 
   it('executeEditCode captures expectedRev at read time and passes it to the write', () => {
-    expect(toolExecutorJs).toMatch(/const expectedRev[\s\S]*?getEditorRev/);
-    expect(toolExecutorJs).toMatch(/setEditorCode\([^,]+,\s*expectedRev != null \? \{ expectedRev \}/);
+    // Rev is captured by _readCode (via getEditorRev) and passed to _writeCode as opts.
+    expect(toolExecutorJs).toMatch(/getEditorRev\s*\?[\s\S]*?getEditorRev\(\)/);
+    expect(toolExecutorJs).toMatch(/rev != null \? \{ expectedRev: rev \}/);
   });
 
   it('tool returns STALE_EDITOR on reject so the agent re-reads and retries', () => {
