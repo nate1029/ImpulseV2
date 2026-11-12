@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The agent remembers what it did with tools across turns.** Each assistant reply in the conversation history now carries a compact record of that turn's tool calls (tool name, key arguments such as file and line range, and outcome), capped at 1 500 characters and kept for the last six turns. On the next message the model can see which files it read or changed, what compiled or failed, and what it searched for — without re-reading those files.
+
 ### Fixed
 
 - **The agent's save no longer overwrites the sketch with a header's text.** When a tab other than the `.ino` was in front, `save_sketch`, `compile_sketch` and `upload_sketch` wrote the front tab's code into the sketch file. Now the editor always sends its file path alongside its text, and every save operation writes to the file the editor is actually showing.

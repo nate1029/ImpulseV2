@@ -43,6 +43,39 @@ function safeJson(text) {
   try { return JSON.parse(text) || {}; } catch { return {}; }
 }
 
+/** Format one tool call for the per-turn record. Never includes file contents. */
+function toolRecordLine(name, args, result) {
+  const a = typeof args === 'string' ? safeJson(args) : (args || {});
+  const parts = [name];
+  if (a.file) parts.push(`file=${String(a.file).split(/[\\/]/).pop()}`);
+  if (name === 'edit_code' || name === 'replace_in_code') {
+    if (a.line !== undefined) parts.push(`line=${a.line}`);
+    else if (a.old_code) parts.push(`"${String(a.old_code).slice(0, 80).replace(/\n/g, '↵')}"`);
+  } else if (name === 'search_code') {
+    const q = a.query || a.pattern || a.text;
+    if (q) parts.push(`"${String(q).slice(0, 80)}"`);
+  } else if (name === 'get_editor_code') {
+    if (a.startLine !== undefined) parts.push(`lines=${a.startLine}-${a.endLine ?? '…'}`);
+  }
+  const outcome = !result || result.success !== false
+    ? 'ok'
+    : `err:${result.code || 'FAIL'} ${String(result.error || result.message || '').split('\n')[0].slice(0, 80)}`;
+  return `${parts.join(' ')} → ${outcome}`;
+}
+
+/** Build a compact record for all tool calls in a turn, capped at ~1500 chars. Keeps the tail. */
+function buildTurnRecord(entries) {
+  if (!entries.length) return '';
+  const lines = entries.map(({ name, args, result }) => toolRecordLine(name, args, result));
+  let text = lines.join('\n');
+  if (text.length <= 1500) return text;
+  while (lines.length > 1 && text.length > 1500) {
+    lines.shift();
+    text = `…\n${lines.join('\n')}`;
+  }
+  return text;
+}
+
 class AIAgent {
   constructor(arduinoService, serialMonitor, errorMemory, config = {}) {
     this.arduinoService = arduinoService;
@@ -320,7 +353,7 @@ class AIAgent {
         role: 'system',
         content: standing ? `${getSystemPrompt(mode)}\n\n${standing}` : getSystemPrompt(mode)
       },
-      ...this.conversationHistory
+      ...this._buildHistoryMessages()
     ];
 
     const chatOptions = {
@@ -356,6 +389,7 @@ class AIAgent {
     let editedSinceCompile = false;
     let verifyRounds = 0;
     const autoFixed = []; // decoder rewrites applied without a model call
+    const turnToolCalls = []; // compact record of every tool call this turn
 
     while (iteration < maxIterations) {
       step({ type: 'thinking' });
@@ -369,6 +403,7 @@ class AIAgent {
           step({ type: 'tool', name: 'compile_sketch' });
           let check = await this.toolExecutor.execute({ name: 'compile_sketch', arguments: {} });
           toolResults.push({ ...check, tool: 'compile_sketch', verify: true });
+          turnToolCalls.push({ name: 'compile_sketch', args: {}, result: check });
           // Errors with a proven mechanical fix are fixed without a model call, then compiled again.
           if (check && check.success === false && check.code !== 'BUSY') {
             const auto = await this.toolExecutor.applyKnownRewrite?.(check).catch(() => null);
@@ -376,6 +411,7 @@ class AIAgent {
               step({ type: 'tool', name: 'compile_sketch' });
               check = await this.toolExecutor.execute({ name: 'compile_sketch', arguments: {} });
               toolResults.push({ ...check, tool: 'compile_sketch', verify: true, autoFixed: auto.applied });
+              turnToolCalls.push({ name: 'compile_sketch', args: {}, result: check });
               autoFixed.push(...auto.applied);
             }
           }
@@ -410,6 +446,7 @@ class AIAgent {
               step({ type: 'tool', name: 'compile_sketch' });
               const again = await this.toolExecutor.execute({ name: 'compile_sketch', arguments: {} });
               toolResults.push({ ...again, tool: 'compile_sketch', verify: true, autoFixed: auto.applied });
+              turnToolCalls.push({ name: 'compile_sketch', args: {}, result: again });
               if (again?.success) {
                 autoFixed.push(...auto.applied);
                 linted = await this.toolExecutor.lintSketch?.(null, { built: true }).catch(() => null);
@@ -433,10 +470,10 @@ class AIAgent {
           }
         }
         if (response.content) {
-          this.conversationHistory.push({
-            role: 'assistant',
-            content: response.content
-          });
+          const record = buildTurnRecord(turnToolCalls);
+          const histEntry = { role: 'assistant', content: response.content };
+          if (record) histEntry._toolRecord = record;
+          this.conversationHistory.push(histEntry);
         }
         return {
           response: response.content,
@@ -486,6 +523,7 @@ class AIAgent {
           result.executionTime = executionTime;
         }
         toolResults.push(result);
+        turnToolCalls.push({ name: toolCall.name, args: toolCall.arguments, result });
         if (result && result.success !== false && CODE_EDIT_TOOLS.has(toolCall.name)) editedSinceCompile = true;
         if (toolCall.name === 'compile_sketch' && result && result.success !== false) editedSinceCompile = false;
 
@@ -635,7 +673,7 @@ class AIAgent {
           'conversation below. Keep all important decisions, code changes, errors encountered, ' +
           'and next steps. Write in the third person. Max 400 words.'
       },
-      ...this.conversationHistory,
+      ...this._buildHistoryMessages(),
       {
         role: 'user',
         content:
@@ -673,6 +711,25 @@ class AIAgent {
    */
   getHistory() {
     return this.conversationHistory;
+  }
+
+  /**
+   * Build messages from conversationHistory, injecting compact tool records
+   * for the last 6 assistant turns. Strips the _toolRecord metadata field
+   * from every entry so providers never see it.
+   */
+  _buildHistoryMessages() {
+    const assistantIndices = this.conversationHistory
+      .map((e, i) => e.role === 'assistant' ? i : -1)
+      .filter(i => i >= 0);
+    const recentSix = new Set(assistantIndices.slice(-6));
+    return this.conversationHistory.map((entry, i) => {
+      const { _toolRecord, ...clean } = entry;
+      if (_toolRecord && recentSix.has(i)) {
+        return { ...clean, content: `${clean.content || ''}\n\n[tools this turn]\n${_toolRecord}`.trim() };
+      }
+      return clean;
+    });
   }
 
   /**

@@ -437,4 +437,123 @@ describe('AIAgent', () => {
       expect(userMsg.content).not.toContain('open=');
     });
   });
+
+  describe('tool-call record in conversation history', () => {
+    function makeToolAgent(toolName, toolArgs, toolResult, finalAnswer = 'Done.') {
+      const agent = createAgent();
+      agent.registerProvider('mock', MockProvider);
+      agent.setProvider('mock', 'key');
+      let n = 0;
+      agent.currentProvider.chat = async () => {
+        n++;
+        if (n === 1) return { content: null, toolCalls: [{ id: 't1', name: toolName, arguments: toolArgs }] };
+        return { content: finalAnswer, toolCalls: [] };
+      };
+      agent.toolExecutor = { execute: async () => toolResult };
+      return agent;
+    }
+
+    it('next turn messages contain the tool name and outcome from the previous turn', async () => {
+      const agent = makeToolAgent('compile_sketch', {}, { success: true });
+      await agent.processQuery('compile it', {}, 'agent');
+
+      const capturedMsgs = [];
+      agent.currentProvider.chat = async (msgs) => { capturedMsgs.push(...msgs); return { content: 'ok', toolCalls: [] }; };
+      await agent.processQuery('what happened?', {}, 'ask');
+
+      const assistantContent = capturedMsgs.filter(m => m.role === 'assistant').map(m => m.content).join('\n');
+      expect(assistantContent).toContain('compile_sketch');
+      expect(assistantContent).toContain('ok');
+      expect(assistantContent).toContain('[tools this turn]');
+    });
+
+    it('file contents passed to set_editor_code do not appear in the record', async () => {
+      const agent = makeToolAgent(
+        'set_editor_code',
+        { file: 'sketch.ino', content: 'void setup() {\n  // SECRET_CONTENT\n}' },
+        { success: true }
+      );
+      await agent.processQuery('write the sketch', {}, 'agent');
+
+      const capturedMsgs = [];
+      agent.currentProvider.chat = async (msgs) => { capturedMsgs.push(...msgs); return { content: 'ok', toolCalls: [] }; };
+      await agent.processQuery('review it', {}, 'ask');
+
+      const assistantContent = capturedMsgs.filter(m => m.role === 'assistant').map(m => m.content).join('\n');
+      expect(assistantContent).toContain('set_editor_code');
+      expect(assistantContent).not.toContain('SECRET_CONTENT');
+      expect(assistantContent).not.toContain('void setup');
+    });
+
+    it('per-turn record is capped at ~1500 chars', async () => {
+      const agent = createAgent();
+      agent.registerProvider('mock', MockProvider);
+      agent.setProvider('mock', 'key');
+      // 40 tool calls with long search terms → well over 1500 chars raw
+      const manyCalls = Array.from({ length: 40 }, (_, i) => ({
+        id: `t${i}`, name: 'search_code',
+        arguments: { query: `search_term_number_${i}_of_many_padded_to_be_long_enough` }
+      }));
+      let n = 0;
+      agent.currentProvider.chat = async () => {
+        n++;
+        if (n === 1) return { content: null, toolCalls: manyCalls };
+        return { content: 'Done.', toolCalls: [] };
+      };
+      agent.toolExecutor = { execute: async () => ({ success: true, results: [] }) };
+      await agent.processQuery('search everything', {}, 'agent');
+
+      const capturedMsgs = [];
+      agent.currentProvider.chat = async (msgs) => { capturedMsgs.push(...msgs); return { content: 'ok', toolCalls: [] }; };
+      await agent.processQuery('what did you find?', {}, 'ask');
+
+      const assistantMsg = capturedMsgs.find(m => m.role === 'assistant' && m.content.includes('[tools this turn]'));
+      expect(assistantMsg).toBeDefined();
+      const record = assistantMsg.content.split('[tools this turn]\n')[1] || '';
+      expect(record.length).toBeLessThanOrEqual(1600); // 1500-char cap + a little slack
+    });
+
+    it('records older than 6 turns are not injected into messages', async () => {
+      const agent = createAgent();
+      agent.registerProvider('mock', MockProvider);
+      agent.setProvider('mock', 'key');
+      agent.toolExecutor = { execute: async () => ({ success: true }) };
+
+      for (let i = 0; i < 7; i++) {
+        let n = 0;
+        agent.currentProvider.chat = async () => {
+          n++;
+          if (n === 1) return { content: null, toolCalls: [{ id: 't1', name: `tool_${i}`, arguments: {} }] };
+          return { content: `turn ${i} done`, toolCalls: [] };
+        };
+        await agent.processQuery(`turn ${i}`, {}, 'agent');
+      }
+
+      const capturedMsgs = [];
+      agent.currentProvider.chat = async (msgs) => { capturedMsgs.push(...msgs); return { content: 'ok', toolCalls: [] }; };
+      await agent.processQuery('review', {}, 'ask');
+
+      const allContent = capturedMsgs.filter(m => m.role === 'assistant').map(m => m.content).join('\n');
+      // 7 turns ran; only the last 6 should have records injected
+      // turn 0 (the oldest) should not appear
+      expect(allContent).not.toContain('tool_0');
+      // turn 6 (the newest) should appear
+      expect(allContent).toContain('tool_6');
+    });
+
+    it('a turn with no tool calls adds no record to the history', async () => {
+      const agent = createAgent();
+      agent.registerProvider('mock', MockProvider);
+      agent.setProvider('mock', 'key');
+
+      // ask mode: single-shot, no tools
+      await agent.processQuery('hello', {}, 'ask');
+      // agent mode: mock returns no tool calls
+      await agent.processQuery('hello again', {}, 'agent');
+
+      const assistantEntries = agent.conversationHistory.filter(m => m.role === 'assistant');
+      expect(assistantEntries.length).toBeGreaterThan(0);
+      expect(assistantEntries.every(m => !m._toolRecord)).toBe(true);
+    });
+  });
 });
