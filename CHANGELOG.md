@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The agent's save no longer overwrites the sketch with a header's text.** When a tab other than the `.ino` was in front, `save_sketch`, `compile_sketch` and `upload_sketch` wrote the front tab's code into the sketch file. Now the editor always sends its file path alongside its text, and every save operation writes to the file the editor is actually showing.
+- **Reopening an already-open tab no longer corrupts its content.** Clicking a file in the tree that was already open in a background tab loaded the front tab's text into it; the next save then wrote that text to the wrong file.
+
 ### Changed
+
+- **The agent can read, edit and create any file of the sketch folder.** Every code tool (`get_editor_code`, `set_editor_code`, `edit_code`, `replace_in_code`, `search_code`) takes an optional `file` argument (e.g. `"sensors.h"`); omitting it keeps today's behaviour. A new `list_files` tool lists the sketch folder's files and marks the one open in the editor. When a compile error names another file, the agent can now fix it there.
+- **The pin check, the linter and the automatic fix tools act on the sketch, not the tab in front.** Previously these tools read whichever file the editor was showing; now they always read the `.ino` file, so checking pins and linting work correctly with a header tab in front.
+- **Revert covers every file the agent wrote.** The Revert button after an agent message now restores all files the agent changed or created, not just the one that was open in the editor. Files the agent created are moved to the Trash.
 
 - **arduino-cli calls are faster because arduino-cli stays running.** A gRPC daemon (`arduino-cli daemon`) is started when the app opens and kept alive. Board details, the library list, the platform list, the board list, and both compile paths (Verify and the simulator's `compileHex`) now go through the daemon's in-process session instead of spawning a fresh arduino-cli process, saving the ~3 s startup cost per call. Every call still falls back to the classic spawn path when the daemon is absent or fails, so the IDE works identically without it. Added `@grpc/grpc-js` and `@grpc/proto-loader` as runtime dependencies.
 
