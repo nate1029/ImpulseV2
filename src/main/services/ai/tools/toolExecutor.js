@@ -233,7 +233,7 @@ class ToolExecutor {
     }
     // Save editor content to disk before compiling
     if (this.uiCallbacks && this.uiCallbacks.saveSketch) {
-      await this.uiCallbacks.saveSketch(sketchPath);
+      await this.uiCallbacks.saveSketch();
     }
     try {
       const compileResult = await this.arduinoService.compile(sketchPath, boardFQBN);
@@ -297,7 +297,7 @@ class ToolExecutor {
     // The port is freed and reopened by the upload itself (arduinoService).
     // Save editor content before uploading
     if (this.uiCallbacks && this.uiCallbacks.saveSketch) {
-      await this.uiCallbacks.saveSketch(sketchPath);
+      await this.uiCallbacks.saveSketch();
     }
     try {
       const uploadResult = await this.arduinoService.upload(sketchPath, boardFQBN, port);
@@ -871,12 +871,10 @@ class ToolExecutor {
     return { path: null, error: 'Unable to get sketch path - UI callback not available' };
   }
 
-  async executeSaveSketch(args) {
-    const { path } = args;
-
+  async executeSaveSketch() {
     if (this.uiCallbacks && this.uiCallbacks.saveSketch) {
-      await this.uiCallbacks.saveSketch(path);
-      return { success: true, path };
+      const saved = await this.uiCallbacks.saveSketch();
+      return { success: true, path: saved };
     }
 
     return { success: false, error: 'Unable to save sketch - UI callback not available' };

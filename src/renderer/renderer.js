@@ -1550,13 +1550,19 @@ function debounce(fn, ms) {
     };
 }
 
+/** Whether two paths name the same file (Windows paths differ in case and slashes). */
+function samePath(a, b) {
+    const norm = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
+    return !!a && !!b && norm(a) === norm(b);
+}
+
 // Debounced editor->main sync. Editor 'change' fires on every keystroke; pushing
 // IPC + recomputing context each time caused typing lag, so coalesce them.
 // Main treats uiState.editorCode as the source of truth for tool reads, so the
 // debounce window is the staleness floor the agent can ever see.
 const scheduleEditorSync = debounce(() => {
     if (!state.editor) return;
-    window.electronAPI.ui.updateEditorCode(state.editor.getValue());
+    window.electronAPI.ui.updateEditorCode(state.editor.getValue(), state.currentFile);
     updateAIContext();
 }, 100);
 
@@ -1631,6 +1637,8 @@ function showWelcomeState() {
     state.activeTabIndex = -1;
     state.currentFile = null;
     state.currentSketch = null;
+    // Nothing is open: the main process must not keep the last file's text.
+    window.electronAPI.ui.updateEditorCode('', null);
     announceSketch();
     renderFileTabs();
 }
@@ -1865,10 +1873,17 @@ function setupAIListeners() {
 // UI State Sync
 // ============================================
 function setupUIStateSync() {
-    window.electronAPI.ui.onSetEditorCode((code) => {
-        if (state.editor) {
+    window.electronAPI.ui.onSetEditorCode((code, filePath) => {
+        if (!state.editor) return;
+        // The agent wrote the file the editor showed at that moment.
+        if (!filePath || !state.currentFile || samePath(filePath, state.currentFile)) {
             state.editor.setValue(code);
+            return;
         }
+        // The user changed tabs since: the code belongs to the other file, not this tab.
+        const tab = state.openFiles.find(f => samePath(f.path, filePath));
+        if (tab) { tab.content = code; tab.dirty = false; }
+        window.electronAPI.file.save(filePath, code);
     });
 
     window.electronAPI.ui.onSetBaudRate((baudRate) => {
@@ -2609,10 +2624,12 @@ function addOrFocusFile(filePath, content, name) {
 
     const existing = state.openFiles.findIndex(f => f.path === filePath);
     if (existing >= 0) {
-        // Already open: just focus it. Keep the in-memory content so unsaved
+        // Already open: focus it. Keep the in-memory content so unsaved
         // edits aren't clobbered by a fresh disk read.
-        state.activeTabIndex = existing;
-        renderFileTabs();
+        // switchToTab loads this tab's own content into the editor. Setting the
+        // index alone left the other file's text in the editor, and the caller's
+        // switchToTab then stored that text as this tab's content.
+        switchToTab(existing);
         return;
     }
 
@@ -2643,7 +2660,7 @@ function switchToTab(index) {
 
     if (state.editor) {
         state.editor.setValue(file.content);
-        window.electronAPI.ui.updateEditorCode(file.content);
+        window.electronAPI.ui.updateEditorCode(file.content, state.currentFile);
     }
 
     renderFileTabs();
@@ -2686,7 +2703,7 @@ function closeTab(index) {
 
     if (state.editor) {
         state.editor.setValue(file.content);
-        window.electronAPI.ui.updateEditorCode(file.content);
+        window.electronAPI.ui.updateEditorCode(file.content, state.currentFile);
     }
 
     renderFileTabs();
@@ -3819,7 +3836,7 @@ function revertToSnapshot(id) {
         if (index >= 0) {
             if (index !== state.activeTabIndex) switchToTab(index);
             state.editor.setValue(snap.code);
-            window.electronAPI.ui.updateEditorCode(snap.code);
+            window.electronAPI.ui.updateEditorCode(snap.code, state.currentFile);
         }
         if (snap.filePath && window.electronAPI?.file?.save) {
             window.electronAPI.file.save(snap.filePath, snap.code)
@@ -4233,7 +4250,7 @@ async function applyAnswerCode(text) {
     }
     if (state.editor.getValue().trim() === block.code.trim()) return null;
     state.editor.setValue(block.code);
-    window.electronAPI.ui.updateEditorCode(block.code);
+    window.electronAPI.ui.updateEditorCode(block.code, state.currentFile);
     if (state.currentFile) await saveFile({ quiet: true });
     return { code: block.code, file: (state.currentFile || state.currentSketch).split(/[\\/]/).pop() };
 }

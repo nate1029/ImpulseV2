@@ -299,7 +299,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // UI State sync methods - for AI to access editor/UI state
   ui: {
     updateState: (key, value) => ipcRenderer.send('ui:update-state', key, value),
-    updateEditorCode: (code) => ipcRenderer.send('ui:update-editor-code', code),
+    updateEditorCode: (code, filePath) => ipcRenderer.send('ui:update-editor-code', code, filePath ?? null),
     updateSketchPath: (path) => ipcRenderer.send('ui:update-sketch-path', path),
     setShellMode: (mode) => ipcRenderer.send('ui:shell-mode', mode),
     updateBaudRate: (baudRate) => ipcRenderer.send('ui:update-baud-rate', baudRate),
@@ -317,7 +317,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     replyConfirmUpload: (id, allowed) => ipcRenderer.send('ui:confirm-upload-reply', id, !!allowed),
 
     onSetEditorCode: (callback) => {
-      const handler = (event, code) => callback(code);
+      const handler = (event, code, filePath) => callback(code, filePath);
       ipcRenderer.on('ui:set-editor-code', handler);
       return () => ipcRenderer.removeListener('ui:set-editor-code', handler);
     },

@@ -235,15 +235,10 @@ const TOOL_SCHEMA = {
 
   SAVE_SKETCH: {
     name: 'save_sketch',
-    description: 'Save the current editor content to the sketch file',
+    description: 'Save the file open in the editor to disk.',
     parameters: {
       type: 'object',
-      properties: {
-        path: {
-          type: 'string',
-          description: 'Optional file path. If not provided, saves to current sketch path.'
-        }
-      }
+      properties: {}
     }
   },
 

@@ -21,16 +21,19 @@ function register(ipcMain, ctx) {
     }
   });
 
-  ipcMain.on('ui:update-editor-code', (event, code) => {
+  ipcMain.on('ui:update-editor-code', (event, code, filePath) => {
     // The window's editor changed: unless the agent just wrote it, that is the user's edit.
     const next = typeof code === 'string' ? code : String(code ?? '');
-    const changed = uiState.editorCode !== next;
+    // Which file the editor shows. Saving and the agent's tools go by this, never by "the sketch".
+    const nextPath = typeof filePath === 'string' && filePath ? filePath : null;
+    const changed = uiState.editorCode !== next || uiState.editorPath !== nextPath;
     if (changed && uiState.lastEditBy !== 'agent-pending') uiState.lastEditBy = 'user';
     if (uiState.lastEditBy === 'agent-pending') uiState.lastEditBy = 'agent';
     uiState.editorCode = next;
+    uiState.editorPath = nextPath;
     // Rev is the lost-update guard: tools that read before writing capture
     // this rev and pass it as expectedRev; the write is rejected if a user
-    // edit landed in between.
+    // edit (or a change of tab) landed in between.
     if (changed) uiState.editorRev = (uiState.editorRev || 0) + 1;
   });
 

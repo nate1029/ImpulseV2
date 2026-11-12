@@ -52,6 +52,26 @@ describe('ToolExecutor', () => {
     expect(res.success).toBe(true);
   });
 
+  it('compile_sketch and upload_sketch call saveSketch with no arguments', async () => {
+    const { executor } = makeExecutor();
+    const saveSketch = executor.uiCallbacks.saveSketch;
+    await executor.execute({ name: 'compile_sketch', arguments: {} });
+    expect(saveSketch).toHaveBeenCalledWith();
+    saveSketch.mockClear();
+    // upload will be declined but saveSketch is called before the user dialog
+    const cb = executor.uiCallbacks;
+    cb.confirmUpload = jest.fn().mockResolvedValue(true);
+    await executor.execute({ name: 'upload_sketch', arguments: {} });
+    expect(saveSketch).toHaveBeenCalledWith();
+  });
+
+  it('save_sketch returns the resolved path and ignores a path argument', async () => {
+    const { executor } = makeExecutor();
+    const res = await executor.execute({ name: 'save_sketch', arguments: { path: '/ignored' } });
+    expect(res.success).toBe(true);
+    expect(res.path).toBe('/projects/blink/blink.ino');
+  });
+
   it('reports a failed compile as a failure, not a success', async () => {
     const { executor } = makeExecutor();
     const res = await executor.execute({ name: 'compile_sketch', arguments: {} });

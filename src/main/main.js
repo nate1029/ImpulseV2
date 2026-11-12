@@ -34,6 +34,8 @@ const WorkspaceStore = require('./services/workspaceStore');
 const { Toolchain } = require('./services/toolchain');
 const { Esp32Simulator, bundledQemuDir, packedQemuDir } = require('./services/esp32sim');
 const { validatePath } = require('./utils/pathValidator');
+const { ProjectFiles } = require('./services/projectFiles');
+const { projectRoot } = require('./services/platformio');
 
 const logger = require('./utils/logger');
 const { ProblemReporter } = require('./services/problemReporter');
@@ -69,6 +71,7 @@ let chatStore;
 let learning = null;
 let workspace;
 let esp32sim;
+let projectFiles;
 
 // The view on screen (chat mode or the IDE): the menu's labels follow it.
 let shellMode = 'vibe';
@@ -79,6 +82,8 @@ const uiState = {
   selectedBoard: null,
   selectedPort: null,
   editorCode: '',
+  // The file the editor shows (the window sends it with the text).
+  editorPath: null,
   // Monotonic rev that bumps on every real editor change (user keystroke or
   // agent write). Tools that read-then-write capture this and pass it as
   // expectedRev to setEditorCode; the write is rejected if the rev advanced,
@@ -481,6 +486,15 @@ app.whenReady().then(() => {
   aiAgent.router = ({ kind, escalate }) => cloudAccount.route(kind, escalate);
   aiAgent.credential = () => cloudAccount.sessionToken();
 
+  projectFiles = new ProjectFiles({
+    uiState,
+    validatePath,
+    projectRoot,
+    send: (channel, ...args) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args); },
+    // A file the agent created goes to the Trash on revert: it can always be put back.
+    trash: (p) => shell.trashItem(p),
+  });
+
   if (aiAgent.toolExecutor) {
     aiAgent.toolExecutor.setUICallbacks({
       getBaudRate: async () => uiState.currentBaudRate,
@@ -501,33 +515,16 @@ app.whenReady().then(() => {
       // setEditorCode({ expectedRev }) to guard against lost updates when a
       // user edit lands between the agent's read and write.
       getEditorRev: async () => uiState.editorRev || 0,
+      // Through the project's files: the write is filed under the open file,
+      // remembered for Revert, and refused when the user typed since the read.
       setEditorCode: async (code, { expectedRev } = {}) => {
-        // Lost-update guard: if the caller held a rev from a prior read and the
-        // user has typed since, refuse the write so the agent re-reads and
-        // tries again. Backward-compatible: no expectedRev → no check.
-        if (expectedRev != null && expectedRev !== (uiState.editorRev || 0)) {
-          const err = new Error('Editor changed while the tool was working.');
-          err.code = 'STALE_EDITOR';
-          err.currentRev = uiState.editorRev || 0;
-          throw err;
-        }
-        uiState.editorCode = code;
-        uiState.editorRev = (uiState.editorRev || 0) + 1;
-        // The window echoes this write back through ui:update-editor-code; count it as the agent's.
-        uiState.lastEditBy = 'agent-pending';
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('ui:set-editor-code', code);
-        }
+        await projectFiles.write(undefined, code, { expectedRev });
       },
+      // Saves the editor to the file it shows. It used to write the editor's
+      // text to the sketch path, which put a header over the .ino when the
+      // header's tab was in front.
+      saveSketch: async () => projectFiles.saveActive(),
       getCurrentSketchPath: async () => uiState.currentSketchPath,
-      saveSketch: async (filePath) => {
-        const p = filePath || uiState.currentSketchPath;
-        if (!p) throw new Error('No sketch is open to save.');
-        const check = validatePath(p, { write: true });
-        if (!check.valid) throw new Error(check.error);
-        if (uiState.editorCode) await fsp.writeFile(check.resolved, uiState.editorCode, 'utf8');
-        return check.resolved;
-      },
       confirmUpload: async ({ sketchPath, boardFQBN, port }) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false;
         // Chat mode asks inside the conversation; a system dialog over it is
@@ -648,7 +645,8 @@ app.whenReady().then(() => {
     workspace,
     problemReporter,
     toolchain,
-    esp32sim
+    esp32sim,
+    projectFiles
   };
   registerAllIpc(ipcMain, ctx);
 
