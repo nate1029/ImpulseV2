@@ -309,6 +309,65 @@ try {
     if (header !== '// header edit\nint helper();\n') throw new Error(`helper.h on disk: ${JSON.stringify(header)}`);
   });
 
+  await step('the agent reads, writes and reverts the files of a sketch, each in its own file', async () => {
+    const dir = path.join(sketchbook, 'agentfiles');
+    fs.mkdirSync(dir, { recursive: true });
+    const INO = '#include "helper.h"\nvoid setup() {}\nvoid loop() {}\n';
+    const HEADER = 'int helper();\n';
+    fs.writeFileSync(path.join(dir, 'agentfiles.ino'), INO);
+    fs.writeFileSync(path.join(dir, 'helper.h'), HEADER);
+    await approve(dir);
+    const read = (file) => fs.readFileSync(path.join(dir, file), 'utf8');
+    const tool = async (name, args = {}) => {
+      const res = await evaluate(`window.electronAPI.ai.executeTool(${JSON.stringify(name)}, ${JSON.stringify(args)})`);
+      if (!res?.success) throw new Error(`${name} did not run: ${res?.error}`);
+      return res.data;
+    };
+    await evaluate(`(async () => { await window.impulse.openSketch(${JSON.stringify(dir)}, ${JSON.stringify(path.join(dir, 'agentfiles.ino'))}); await window.impulse.openSketch(null, ${JSON.stringify(path.join(dir, 'helper.h'))}); })()`);
+    await sleep(400);
+
+    // Opening a tab that is already open shows its own code, not the front tab's.
+    await evaluate(`window.impulse.openSketch(null, ${JSON.stringify(path.join(dir, 'agentfiles.ino'))})`);
+    if (await evaluate(`window.state.editor.getValue()`) !== INO) throw new Error('reopening the sketch tab showed another file\'s code');
+    await evaluate(`window.impulse.openSketch(null, ${JSON.stringify(path.join(dir, 'helper.h'))})`);
+    if (await evaluate(`window.state.editor.getValue()`) !== HEADER) throw new Error('reopening the header tab showed another file\'s code');
+    await sleep(400);
+
+    // The header's tab is in front: saving must not touch the sketch.
+    await tool('save_sketch');
+    if (read('agentfiles.ino') !== INO) throw new Error(`the sketch was overwritten: ${JSON.stringify(read('agentfiles.ino'))}`);
+
+    const listed = await tool('list_files');
+    if (listed.files?.map(f => f.file).join() !== 'agentfiles.ino,helper.h') throw new Error(`list_files: ${JSON.stringify(listed)}`);
+    if (!listed.files.find(f => f.file === 'helper.h')?.open) throw new Error('helper.h is not marked open');
+
+    const snap = await evaluate(`window.impulse.ai.snapshot('e2e message')`);
+    // Another file, on disk and in its tab.
+    const replaced = await tool('replace_in_code', { file: 'agentfiles.ino', searchText: 'void loop() {}', replaceText: 'void loop() { helper(); }' });
+    if (!replaced.success) throw new Error(`replace_in_code: ${JSON.stringify(replaced)}`);
+    if (!read('agentfiles.ino').includes('helper();')) throw new Error('the sketch on disk was not changed');
+    await waitFor(`window.state.openFiles.find(f => /agentfiles\\.ino$/.test(f.path))?.content.includes('helper();')`, 5000, 'the sketch tab to show the change');
+    // A new file.
+    const made = await tool('set_editor_code', { file: 'extra.h', code: '#pragma once\n' });
+    if (!made.success || !made.created || read('extra.h') !== '#pragma once\n') throw new Error(`creating extra.h: ${JSON.stringify(made)}`);
+    await waitFor(`[...document.querySelectorAll('#fileTree *')].some(e => e.textContent.trim() === 'extra.h')`, 5000, 'extra.h in the file tree');
+    // The open file, through the editor.
+    await tool('set_editor_code', { code: 'int helper() { return 1; }\n' });
+    await waitFor(`window.state.editor.getValue() === 'int helper() { return 1; }\\n'`, 5000, 'the editor to show the new header');
+    // Nothing outside the folder.
+    const outside = await tool('get_editor_code', { file: '../tabs/tabs.ino' });
+    if (outside.success !== false || outside.code !== 'OUTSIDE') throw new Error(`reading outside the folder: ${JSON.stringify(outside)}`);
+
+    // Revert puts all three back.
+    await evaluate(`window.impulse.ai.revert(${JSON.stringify(snap)})`);
+    await waitFor(`window.state.editor.getValue() === ${JSON.stringify(HEADER)}`, 5000, 'the header to come back in the editor');
+    const end = Date.now() + 5000;
+    while (Date.now() < end && (read('agentfiles.ino') !== INO || fs.existsSync(path.join(dir, 'extra.h')))) await sleep(200);
+    if (read('agentfiles.ino') !== INO) throw new Error('the sketch was not put back');
+    if (read('helper.h') !== HEADER) throw new Error('the header was not put back');
+    if (fs.existsSync(path.join(dir, 'extra.h'))) throw new Error('the file the agent created was not removed');
+  });
+
   await step('source control starts a repository, commits and shows a diff', async () => {
     const dir = path.join(sketchbook, 'tabs');
     if (await evaluate(`document.getElementById('simView')?.style.display === 'flex'`)) await evaluate(`document.querySelector('.activity-icon[data-panel="simulate"]').click()`);
