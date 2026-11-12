@@ -1886,6 +1886,19 @@ function setupUIStateSync() {
         window.electronAPI.file.save(filePath, code);
     });
 
+    window.electronAPI.project?.onFileChanged(({ path: filePath, content, created, removed }) => {
+        const index = state.openFiles.findIndex(f => samePath(f.path, filePath));
+        if (removed) {
+            if (index >= 0) closeTab(index);
+        } else if (index >= 0) {
+            state.openFiles[index].content = content;
+            state.openFiles[index].dirty = false;
+            // It is the tab in front after all (the user switched to it meanwhile).
+            if (index === state.activeTabIndex && state.editor) state.editor.setValue(content);
+        }
+        if ((created || removed) && state.folderRoot) renderFileTree(state.folderRoot);
+    });
+
     window.electronAPI.ui.onSetBaudRate((baudRate) => {
         const sidebarBaud = document.getElementById('baudRate');
         const serialBaud = document.getElementById('serialBaudRate');
@@ -2645,7 +2658,15 @@ function switchToTab(index) {
 
     // Save current tab content to state
     if (state.editor && state.activeTabIndex >= 0 && state.openFiles[state.activeTabIndex]) {
-        state.openFiles[state.activeTabIndex].content = state.editor.getValue();
+        const leaving = state.openFiles[state.activeTabIndex];
+        leaving.content = state.editor.getValue();
+        // A tab that is not in front is always on disk: that is where the agent
+        // and the compiler read it from.
+        if (leaving.dirty && state.activeTabIndex !== index) {
+            window.electronAPI.file.save(leaving.path, leaving.content)
+                .then((res) => { if (res?.success) leaving.dirty = false; })
+                .catch(() => {});
+        }
     }
 
     state.activeTabIndex = index;
@@ -3796,7 +3817,7 @@ const MAX_SNAPSHOTS = 50;
 function takeCodeSnapshot(prompt) {
     if (!state.editor) return null;
     const code = state.editor.getValue();
-    const filePath = state.currentSketch || state.currentFile || null;
+    const filePath = state.currentFile || state.currentSketch || null;
 
     const snapshot = {
         id: 'snap-' + Date.now(),
@@ -3815,10 +3836,30 @@ function takeCodeSnapshot(prompt) {
         console.warn('[Snapshots] Save failed:', e);
     }
 
+    window.electronAPI.project?.checkpoint(snapshot.id);
     return snapshot.id;
 }
 
+/**
+ * Put the code back as it was before a message. The main process kept every
+ * file the agent wrote after it; a message from before the app was restarted
+ * falls back to the one file kept in this window.
+ */
 function revertToSnapshot(id) {
+    if (!id || !state.editor) return false;
+    window.electronAPI.project.revert(id)
+        .then((res) => {
+            if (!res?.success) { revertLocalSnapshot(id); return; }
+            const names = res.files.length ? res.files.join(', ') : 'nothing the agent changed';
+            logToConsole(`✓ Put back: ${names}`, 'info');
+            addAIMessage('system', res.files.length ? `Code put back as it was before that message (${names}).` : 'The agent changed no files after that message.');
+            if (state.activePanel === 'scm') sourceControl?.refresh();
+        })
+        .catch(() => revertLocalSnapshot(id));
+    return true;
+}
+
+function revertLocalSnapshot(id) {
     if (!id || !state.editor) return false;
 
     try {

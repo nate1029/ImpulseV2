@@ -145,6 +145,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     migrateLegacySession: (folderPaths) => ipcRenderer.invoke('workspace:migrate-legacy-session', folderPaths)
   },
 
+  // The agent's files: a checkpoint per message, and what it changed outside the open tab.
+  project: {
+    checkpoint: (id) => ipcRenderer.send('project:checkpoint', id),
+    revert: (id) => ipcRenderer.invoke('project:revert', id),
+    onFileChanged: (callback) => {
+      const handler = (event, change) => callback(change);
+      ipcRenderer.on('project:file-changed', handler);
+      return () => ipcRenderer.removeListener('project:file-changed', handler);
+    }
+  },
+
   // File operations
   file: {
     read: (filePath) => ipcRenderer.invoke('file:read', filePath),
