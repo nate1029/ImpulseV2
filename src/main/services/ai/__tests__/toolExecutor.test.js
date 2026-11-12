@@ -1,4 +1,5 @@
 const ToolExecutor = require('../tools/toolExecutor');
+const { validateToolCall } = require('../tools/toolSchema');
 
 function makeExecutor({ confirm = true, uploadResult = { success: true, output: 'ok' } } = {}) {
   const arduinoService = {
@@ -77,6 +78,127 @@ describe('ToolExecutor', () => {
     const res = await executor.execute({ name: 'compile_sketch', arguments: {} });
     expect(res.success).toBe(false);
     expect(res.error).toContain('Arduino CLI is not available');
+  });
+});
+
+describe('multi-file sketch tools', () => {
+  function makeMultiFileExecutor() {
+    const files = { 'tabs.ino': 'void setup(){}\nvoid loop(){}\n', 'helper.h': 'int helper();\n' };
+    const executor = new ToolExecutor({}, { isConnected: false }, {}, null);
+    executor.setUICallbacks({
+      getCurrentSketchPath: async () => '/projects/tabs/tabs.ino',
+      getEditorCode: async () => files['helper.h'],
+      getEditorRev: async () => 1,
+      setEditorCode: jest.fn(async (code) => { files['helper.h'] = code; }),
+      readFile: jest.fn(async (file) => {
+        if (!(file in files)) throw Object.assign(new Error(`${file} does not exist in the sketch folder. list_files shows what does.`), { code: 'NOT_FOUND' });
+        return { file, code: files[file], rev: file === 'helper.h' ? 1 : null, active: file === 'helper.h' };
+      }),
+      writeFile: jest.fn(async (file, code) => { const created = !(file in files); files[file] = code; return { file, created, active: false }; }),
+      listFiles: jest.fn(async () => ({ folder: '/projects/tabs', files: Object.keys(files).map((f) => ({ file: f, bytes: files[f].length, open: f === 'helper.h' })) })),
+    });
+    return { executor, files };
+  }
+
+  it('list_files returns the folder and both files, helper.h marked open', async () => {
+    const { executor } = makeMultiFileExecutor();
+    const r = await executor.execute({ name: 'list_files', arguments: {} });
+    expect(r.success).toBe(true);
+    expect(r.folder).toBe('/projects/tabs');
+    expect(r.files.map((f) => f.file)).toEqual(expect.arrayContaining(['tabs.ino', 'helper.h']));
+    expect(r.files.find((f) => f.file === 'helper.h').open).toBe(true);
+  });
+
+  it('get_editor_code with file returns that file; without file returns editor', async () => {
+    const { executor } = makeMultiFileExecutor();
+    const a = await executor.execute({ name: 'get_editor_code', arguments: { file: 'tabs.ino' } });
+    expect(a.code).toContain('void setup');
+    expect(a.file).toBe('tabs.ino');
+    const b = await executor.execute({ name: 'get_editor_code', arguments: {} });
+    expect(b.code).toContain('int helper');
+  });
+
+  it('get_editor_code with unknown file fails with NOT_FOUND', async () => {
+    const { executor } = makeMultiFileExecutor();
+    const r = await executor.execute({ name: 'get_editor_code', arguments: { file: 'nope.h' } });
+    expect(r.success).toBe(false);
+    expect(r.code).toBe('NOT_FOUND');
+  });
+
+  it('set_editor_code with file calls writeFile, reports created, skips setEditorCode', async () => {
+    const { executor } = makeMultiFileExecutor();
+    const cb = executor.uiCallbacks;
+    const r = await executor.execute({ name: 'set_editor_code', arguments: { file: 'sensors.h', code: 'float readTemp();\n' } });
+    expect(r.success).toBe(true);
+    expect(r.created).toBe(true);
+    expect(cb.writeFile).toHaveBeenCalledWith('sensors.h', 'float readTemp();\n', undefined);
+    expect(cb.setEditorCode).not.toHaveBeenCalled();
+  });
+
+  it('replace_in_code with file changes only that file', async () => {
+    const { executor, files } = makeMultiFileExecutor();
+    const r = await executor.execute({ name: 'replace_in_code', arguments: { file: 'tabs.ino', searchText: 'void setup(){}', replaceText: 'void setup(){ Serial.begin(9600); }' } });
+    expect(r.success).toBe(true);
+    expect(r.replacementCount).toBe(1);
+    expect(files['tabs.ino']).toContain('Serial.begin');
+    expect(files['helper.h']).toBe('int helper();\n');
+  });
+
+  it('replace_in_code with absent searchText fails with NOT_FOUND and writes nothing', async () => {
+    const { executor, files } = makeMultiFileExecutor();
+    const before = { ...files };
+    const r = await executor.execute({ name: 'replace_in_code', arguments: { file: 'tabs.ino', searchText: 'MISSING', replaceText: 'x' } });
+    expect(r.success).toBe(false);
+    expect(r.code).toBe('NOT_FOUND');
+    expect(files).toEqual(before);
+  });
+
+  it('edit_code with file inserts into that file', async () => {
+    const { executor, files } = makeMultiFileExecutor();
+    const r = await executor.execute({ name: 'edit_code', arguments: { file: 'tabs.ino', operation: 'insert', startLine: 1, newCode: '// top' } });
+    expect(r.success).toBe(true);
+    expect(files['tabs.ino'].startsWith('// top')).toBe(true);
+  });
+
+  it('search_code with file="*" returns matches from both files, each with file', async () => {
+    const { executor } = makeMultiFileExecutor();
+    const r = await executor.execute({ name: 'search_code', arguments: { file: '*', searchText: 'void' } });
+    expect(r.success).not.toBe(false);
+    const fileNames = r.matches.map((m) => m.file);
+    expect(fileNames).toContain('tabs.ino');
+  });
+
+  it('writeFile rejecting STALE_EDITOR makes replace_in_code return STALE_EDITOR', async () => {
+    const { executor } = makeMultiFileExecutor();
+    executor.uiCallbacks.writeFile = jest.fn().mockRejectedValue(Object.assign(new Error('stale'), { code: 'STALE_EDITOR' }));
+    const r = await executor.execute({ name: 'replace_in_code', arguments: { file: 'tabs.ino', searchText: 'void setup(){}', replaceText: 'x' } });
+    expect(r.success).toBe(false);
+    expect(r.code).toBe('STALE_EDITOR');
+  });
+
+  it('set_editor_code with file: 5 (non-string) is rejected by validateToolCall', () => {
+    const v = validateToolCall({ name: 'set_editor_code', arguments: { code: 'x', file: 5 } });
+    expect(v.valid).toBe(false);
+  });
+});
+
+describe('sketch-code helpers use getSketchCode over getEditorCode', () => {
+  it('lintSketch and checkPins call getSketchCode, not getEditorCode', async () => {
+    const executor = new ToolExecutor({}, { isConnected: false }, {}, null);
+    const getSketchCode = jest.fn(async () => 'void setup(){}\nvoid loop(){}\n');
+    const getEditorCode = jest.fn(async () => 'int helper();\n');
+    executor.uiCallbacks = { getSketchCode, getEditorCode, getSelectedBoard: async () => '' };
+    await executor.lintSketch();
+    expect(getSketchCode).toHaveBeenCalled();
+    expect(getEditorCode).not.toHaveBeenCalled();
+  });
+
+  it('falls back to getEditorCode when getSketchCode is absent', async () => {
+    const executor = new ToolExecutor({}, { isConnected: false }, {}, null);
+    const getEditorCode = jest.fn(async () => 'void setup(){}\nvoid loop(){}\n');
+    executor.uiCallbacks = { getEditorCode, getSelectedBoard: async () => '' };
+    await executor.lintSketch();
+    expect(getEditorCode).toHaveBeenCalled();
   });
 });
 

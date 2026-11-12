@@ -106,7 +106,7 @@ class ToolExecutor {
 
         // Code Editor Operations
         case 'get_editor_code':
-          result = await this.executeGetEditorCode();
+          result = await this.executeGetEditorCode(toolCall.arguments || {});
           break;
         case 'set_editor_code':
           result = await this.executeSetEditorCode(toolCall.arguments);
@@ -125,6 +125,9 @@ class ToolExecutor {
           break;
         case 'save_sketch':
           result = await this.executeSaveSketch(toolCall.arguments);
+          break;
+        case 'list_files':
+          result = await this.executeListFiles();
           break;
 
         // Analysis Operations
@@ -350,7 +353,7 @@ class ToolExecutor {
     if (!this.boardKnowledge) return { issues: [], report: null, board: '' };
     const fqbn = await this.selectedFqbn().catch(() => '');
     if (!fqbn) return { issues: [], report: null, board: '' };
-    const sketch = code ?? (this.uiCallbacks?.getEditorCode ? await this.uiCallbacks.getEditorCode() : '');
+    const sketch = code ?? await this._sketchCode();
     if (!sketch) return { issues: [], report: null, board: '' };
     const info = await this.boardKnowledge.boardInfo(fqbn).catch(() => null);
     if (!info) return { issues: [], report: null, board: '' };
@@ -367,7 +370,7 @@ class ToolExecutor {
   async lintSketch(code = null, { built = false } = {}) {
     try {
       const fqbn = await this.selectedFqbn().catch(() => '');
-      const sketch = code ?? (this.uiCallbacks?.getEditorCode ? await this.uiCallbacks.getEditorCode() : '');
+      const sketch = code ?? await this._sketchCode();
       if (!fqbn || !sketch) return { findings: [], report: '' };
       const findings = lint(sketch, await this.lintContext(fqbn, { built }));
       return { findings, report: lintReport(findings) };
@@ -406,13 +409,13 @@ class ToolExecutor {
    */
   async applyLintFixes() {
     try {
-      if (!this.uiCallbacks?.getEditorCode || !this.uiCallbacks?.setEditorCode) return null;
+      if (!this.uiCallbacks?.getEditorCode && !this.uiCallbacks?.getSketchCode) return null;
       const fqbn = await this.selectedFqbn().catch(() => '');
-      const code = await this.uiCallbacks.getEditorCode();
+      const code = await this._sketchCode();
       if (!fqbn || !code) return null;
       const fixed = autofix(code, await this.lintContext(fqbn, { built: true }));
       if (!fixed.applied.length) return null;
-      await this.uiCallbacks.setEditorCode(fixed.code);
+      await this._setSketchCode(fixed.code);
       return { applied: fixed.applied };
     } catch {
       return null;
@@ -427,16 +430,16 @@ class ToolExecutor {
    */
   async applyKnownRewrite(check) {
     try {
-      if (!check || check.success !== false || !this.uiCallbacks?.getEditorCode || !this.uiCallbacks?.setEditorCode) return null;
+      if (!check || check.success !== false || (!this.uiCallbacks?.getEditorCode && !this.uiCallbacks?.getSketchCode)) return null;
       const fqbn = await this.selectedFqbn().catch(() => '');
-      const code = await this.uiCallbacks.getEditorCode();
+      const code = await this._sketchCode();
       if (!fqbn || !code) return null;
       const output = [check.output || '', ...(check.diagnostics || []).map((d) => `${d.file}:${d.line}:${d.col ?? 1}: ${d.level}: ${d.message}`)].join('\n');
       const info = this.boardKnowledge ? await this.boardKnowledge.boardInfo(fqbn).catch(() => null) : null;
       const led = info?.pins?.LED_BUILTIN;
       const fixed = rewriteErrors(code, output, { fqbn, ledPin: Number.isInteger(led) ? led : null });
       if (!fixed.applied.length) return null;
-      await this.uiCallbacks.setEditorCode(fixed.code);
+      await this._setSketchCode(fixed.code);
       return { applied: fixed.applied };
     } catch {
       return null;
@@ -509,7 +512,7 @@ class ToolExecutor {
         return { success: true, libraries: list.slice(0, 60).map((l) => ({ name: l.name, version: l.version, provides: (l.provides || []).slice(0, 4) })) };
       }
       if (action === 'missing') {
-        const code = args.code || (this.uiCallbacks?.getEditorCode ? await this.uiCallbacks.getEditorCode() : '');
+        const code = args.code || await this._sketchCode();
         const missing = await libraries.missingFor(code, { fqbn });
         return missing.length
           ? { success: true, missing: missing.map((m) => ({ header: m.header, install: short(m.suggestion), alternatives: m.alternatives.map((a) => a.name) })), note: 'Compiling installs these by itself; say what you are adding and why.' }
@@ -644,7 +647,63 @@ class ToolExecutor {
   }
 
   // Code Editor Operation Implementations
-  async executeGetEditorCode() {
+
+  /** The sketch's own code (its .ino), whichever tab is in front. */
+  async _sketchCode() {
+    const read = this.uiCallbacks?.getSketchCode || this.uiCallbacks?.getEditorCode;
+    return read ? read() : '';
+  }
+
+  async _setSketchCode(code) {
+    const write = this.uiCallbacks?.setSketchCode || this.uiCallbacks?.setEditorCode;
+    return write(code);
+  }
+
+  /**
+   * The code a tool works on: `file` of the sketch folder, or the file open in
+   * the editor when there is none. `rev` is the editor's revision when the
+   * code came from the editor (the lost-update guard), else null.
+   */
+  async _readCode(file) {
+    if (file) {
+      // A named file is never answered with the editor's text.
+      if (!this.uiCallbacks?.readFile) throw Object.assign(new Error('Other files of the sketch cannot be read right now; work on the file open in the editor.'), { code: 'UNAVAILABLE' });
+      const read = await this.uiCallbacks.readFile(file);
+      return { code: read.code, rev: read.rev, file: read.file };
+    }
+    const rev = this.uiCallbacks.getEditorRev ? await this.uiCallbacks.getEditorRev() : null;
+    return { code: await this.uiCallbacks.getEditorCode(), rev, file: null };
+  }
+
+  /** Write what _readCode read. Throws STALE_EDITOR when the user typed in between. */
+  async _writeCode(file, code, rev) {
+    const opts = rev != null ? { expectedRev: rev } : undefined;
+    if (file) {
+      if (!this.uiCallbacks?.writeFile) throw Object.assign(new Error('Other files of the sketch cannot be written right now; work on the file open in the editor.'), { code: 'UNAVAILABLE' });
+      return this.uiCallbacks.writeFile(file, code, opts);
+    }
+    await this.uiCallbacks.setEditorCode(code, opts);
+    return null;
+  }
+
+  /** A refused file (outside the folder, wrong type, missing) as a tool result the model can act on. */
+  _fileFailure(err) {
+    if (err?.code === 'STALE_EDITOR') {
+      return { success: false, code: 'STALE_EDITOR', error: 'The user edited the file while this tool was running. Read the editor again and re-apply.' };
+    }
+    if (err?.code) return { success: false, code: err.code, error: err.message };
+    throw err;
+  }
+
+  async executeGetEditorCode(args = {}) {
+    if (args.file) {
+      try {
+        const read = await this._readCode(args.file);
+        return { code: read.code, file: read.file };
+      } catch (err) {
+        return this._fileFailure(err);
+      }
+    }
     if (this.uiCallbacks && this.uiCallbacks.getEditorCode) {
       const code = await this.uiCallbacks.getEditorCode();
       return { code };
@@ -703,7 +762,16 @@ class ToolExecutor {
   }
 
   async executeSetEditorCode(args) {
-    const { code } = args;
+    const { code, file } = args;
+
+    if (file) {
+      try {
+        const written = await this._writeCode(file, code, null);
+        return { success: true, file: written?.file ?? file, created: !!written?.created };
+      } catch (err) {
+        return this._fileFailure(err);
+      }
+    }
 
     // With no sketch open the editor is hidden: the code would vanish while
     // the tool reported success.
@@ -720,16 +788,19 @@ class ToolExecutor {
   }
 
   async executeEditCode(args) {
-    const { operation, startLine, endLine, newCode } = args;
+    const { operation, startLine, endLine, newCode, file } = args;
 
     if (!this.uiCallbacks || !this.uiCallbacks.getEditorCode || !this.uiCallbacks.setEditorCode) {
       return { success: false, error: 'Unable to edit code - UI callbacks not available' };
     }
 
-    // Capture the rev at read time; setEditorCode rejects the write if the
-    // user has typed since. The agent re-reads and retries on STALE_EDITOR.
-    const expectedRev = this.uiCallbacks.getEditorRev ? await this.uiCallbacks.getEditorRev() : null;
-    const currentCode = await this.uiCallbacks.getEditorCode();
+    let read;
+    try {
+      read = await this._readCode(file);
+    } catch (err) {
+      return this._fileFailure(err);
+    }
+    const currentCode = read.code;
     const lines = currentCode.split('\n');
 
     // Convert to 0-indexed
@@ -761,104 +832,102 @@ class ToolExecutor {
 
     const newCodeStr = newLines.join('\n');
     try {
-      await this.uiCallbacks.setEditorCode(newCodeStr, expectedRev != null ? { expectedRev } : undefined);
+      await this._writeCode(file, newCodeStr, read.rev);
     } catch (err) {
-      if (err?.code === 'STALE_EDITOR') return {
-        success: false,
-        code: 'STALE_EDITOR',
-        error: 'The user edited the file while this tool was running. Read the editor again and re-apply.',
-      };
-      throw err;
+      return this._fileFailure(err);
     }
 
     return {
       success: true,
       operation,
       linesAffected: end - start + 1,
-      newLineCount: newLines.length
+      newLineCount: newLines.length,
+      ...(read.file ? { file: read.file } : {})
     };
   }
 
   async executeSearchCode(args) {
-    const { searchText, isRegex = false } = args;
+    const { searchText, isRegex = false, file } = args;
+
+    if (file === '*') {
+      if (!this.uiCallbacks?.listFiles) return { success: false, error: 'listFiles not available.' };
+      const { files } = await this.uiCallbacks.listFiles();
+      const allMatches = [];
+      for (const f of (files || [])) {
+        let r;
+        try { r = await this._readCode(f.file); } catch { continue; }
+        const ms = searchInCode(r.code, searchText, isRegex);
+        for (const m of ms) {
+          allMatches.push({ file: f.file, lineNumber: m.lineNumber, content: m.content });
+          if (allMatches.length >= 50) break;
+        }
+        if (allMatches.length >= 50) break;
+      }
+      return { searchText, matchCount: allMatches.length, matches: allMatches };
+    }
+
+    if (file) {
+      let r;
+      try { r = await this._readCode(file); } catch (err) { return this._fileFailure(err); }
+      const ms = searchInCode(r.code, searchText, isRegex);
+      return { searchText, file: r.file, matchCount: ms.length, matches: ms.slice(0, 50).map((m) => ({ ...m, file: r.file })) };
+    }
 
     if (!this.uiCallbacks || !this.uiCallbacks.getEditorCode) {
       return { success: false, error: 'Unable to search code - UI callback not available' };
     }
 
     const code = await this.uiCallbacks.getEditorCode();
-    const lines = code.split('\n');
-    const matches = [];
-
-    const regex = isRegex ? new RegExp(searchText, 'gi') : null;
-
-    lines.forEach((line, index) => {
-      let found = false;
-
-      if (isRegex) {
-        found = regex.test(line);
-        regex.lastIndex = 0; // Reset regex state
-      } else {
-        found = line.toLowerCase().includes(searchText.toLowerCase());
-      }
-
-      if (found) {
-        matches.push({
-          lineNumber: index + 1,
-          content: line.trim()
-        });
-      }
-    });
+    const matches = searchInCode(code, searchText, isRegex);
 
     return {
       searchText,
       matchCount: matches.length,
-      matches: matches.slice(0, 50) // Limit results
+      matches: matches.slice(0, 50)
     };
   }
 
   async executeReplaceInCode(args) {
-    const { searchText, replaceText, replaceAll = false } = args;
+    const { searchText, replaceText, replaceAll = false, file } = args;
 
-    if (!this.uiCallbacks || !this.uiCallbacks.getEditorCode || !this.uiCallbacks.setEditorCode) {
-      return { success: false, error: 'Unable to replace in code - UI callbacks not available' };
+    let read;
+    try {
+      read = await this._readCode(file);
+    } catch (err) {
+      return this._fileFailure(err);
     }
 
-    const expectedRev = this.uiCallbacks.getEditorRev ? await this.uiCallbacks.getEditorRev() : null;
-    const code = await this.uiCallbacks.getEditorCode();
     let newCode;
     let count = 0;
 
     if (replaceAll) {
       const regex = new RegExp(searchText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-      count = (code.match(regex) || []).length;
-      newCode = code.replace(regex, replaceText);
+      count = (read.code.match(regex) || []).length;
+      newCode = read.code.replace(regex, replaceText);
     } else {
-      const index = code.indexOf(searchText);
+      const index = read.code.indexOf(searchText);
       if (index !== -1) {
-        newCode = code.substring(0, index) + replaceText + code.substring(index + searchText.length);
+        newCode = read.code.substring(0, index) + replaceText + read.code.substring(index + searchText.length);
         count = 1;
       } else {
-        newCode = code;
+        newCode = read.code;
       }
     }
 
+    if (count === 0) return { success: false, code: 'NOT_FOUND', error: 'searchText was not found, so nothing was replaced. Read the file again and copy the text exactly.' };
+
     try {
-      await this.uiCallbacks.setEditorCode(newCode, expectedRev != null ? { expectedRev } : undefined);
+      await this._writeCode(file, newCode, read.rev);
     } catch (err) {
-      if (err?.code === 'STALE_EDITOR') return {
-        success: false,
-        code: 'STALE_EDITOR',
-        error: 'The user edited the file while this tool was running. Read the editor again and re-apply.',
-      };
-      throw err;
+      return this._fileFailure(err);
     }
 
     return {
       success: true,
       searchText,
       replaceText,
-      replacementCount: count
+      replacementCount: count,
+      ...(read.file ? { file: read.file } : {})
     };
   }
 
@@ -878,6 +947,13 @@ class ToolExecutor {
     }
 
     return { success: false, error: 'Unable to save sketch - UI callback not available' };
+  }
+
+  async executeListFiles() {
+    if (!this.uiCallbacks?.listFiles) return { success: false, error: 'Unable to list files - UI callback not available' };
+    const { folder, files } = await this.uiCallbacks.listFiles();
+    if (!folder) return { success: false, code: 'NO_FILE_OPEN', error: 'No sketch is open, so there is no folder to list. Ask the user to open or create a sketch.' };
+    return { success: true, folder, files };
   }
 
   // Analysis Operation Implementations
@@ -975,6 +1051,23 @@ class ToolExecutor {
     return { success: false, error: 'Unable to update playground - UI callback not available' };
   }
 
+}
+
+function searchInCode(code, searchText, isRegex) {
+  const lines = code.split('\n');
+  const regex = isRegex ? new RegExp(searchText, 'gi') : null;
+  const matches = [];
+  lines.forEach((line, i) => {
+    let found;
+    if (isRegex) {
+      found = regex.test(line);
+      regex.lastIndex = 0;
+    } else {
+      found = line.toLowerCase().includes(searchText.toLowerCase());
+    }
+    if (found) matches.push({ lineNumber: i + 1, content: line.trim() });
+  });
+  return matches;
 }
 
 /**

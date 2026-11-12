@@ -525,6 +525,22 @@ app.whenReady().then(() => {
       // header's tab was in front.
       saveSketch: async () => projectFiles.saveActive(),
       getCurrentSketchPath: async () => uiState.currentSketchPath,
+      // The sketch itself (its .ino), whichever tab is in front.
+      getSketchCode: async () => {
+        if (!uiState.currentSketchPath) return uiState.editorCode || '';
+        try {
+          return (await projectFiles.read(uiState.currentSketchPath)).code;
+        } catch {
+          return uiState.editorCode || '';
+        }
+      },
+      setSketchCode: async (code) => {
+        await projectFiles.write(uiState.currentSketchPath || undefined, code);
+      },
+      // The sketch's other files (see services/projectFiles.js).
+      readFile: async (file) => projectFiles.read(file),
+      writeFile: async (file, code, opts) => projectFiles.write(file, code, opts),
+      listFiles: async () => ({ folder: projectFiles.root(), files: await projectFiles.list() }),
       confirmUpload: async ({ sketchPath, boardFQBN, port }) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false;
         // Chat mode asks inside the conversation; a system dialog over it is
