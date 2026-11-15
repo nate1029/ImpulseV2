@@ -45,21 +45,27 @@ const initials = (name, email) => (name || email || '?').trim().split(/\s+/).map
 
 class ApiError extends Error {}
 
+let adminSupabase = null;
+
+async function freshToken() {
+  if (!adminSupabase) return null;
+  const { data: { session } } = await adminSupabase.auth.getSession();
+  return session?.access_token || null;
+}
+
 async function call(method, path, body) {
+  const token = await freshToken();
   const res = await fetch(`/admin/api${path}`, {
     method,
-    credentials: 'same-origin',
-    headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-impulse-admin': '1' },
+    headers: {
+      ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-impulse-admin': '1' }),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
   });
   let data = null;
-  try {
-    data = await res.json();
-  } catch { /* no body */ }
-  if (res.status === 401) {
-    location.href = '/sign-in/?next=/admin/';
-    throw new ApiError('Signed out');
-  }
+  try { data = await res.json(); } catch {}
+  if (res.status === 401) { location.href = '/sign-in/?next=/admin/'; throw new ApiError('Signed out'); }
   if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`);
   return data;
 }
@@ -574,13 +580,21 @@ function gate(text, led, actions = []) {
 }
 
 async function signOut() {
-  await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' });
+  if (adminSupabase) await adminSupabase.auth.signOut();
   location.href = '/sign-in/?next=/admin/';
 }
 
 async function start() {
   gate('Checking your session…', 'amber pulse');
-  const res = await fetch('/admin/api/me', { credentials: 'same-origin' });
+  let config = {};
+  try { config = await (await fetch('/v1/config')).json(); } catch {}
+  if (config.supabase?.url && config.supabase?.anonKey) {
+    adminSupabase = window.supabase.createClient(config.supabase.url, config.supabase.anonKey);
+  }
+  const token = await freshToken();
+  const res = await fetch('/admin/api/me', {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
   if (res.status === 401) {
     location.replace('/sign-in/?next=/admin/');
     return;
