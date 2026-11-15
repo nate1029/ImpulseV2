@@ -10,6 +10,7 @@
 //   * a precomputed fix_playbook so reads never scan every raw row;
 //   * opt-in working-sketch recipes that make first answers right, not just fixes.
 
+import { createHash } from 'node:crypto';
 import { toVector } from './embed.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
@@ -66,7 +67,7 @@ export function validateOutcome(body) {
   if (!/^[a-f0-9]{8,32}$/.test(hash)) return { error: 'An outcome needs the error hash.' };
   if (typeof body.worked !== 'boolean') return { error: 'worked must be true or false.' };
   const diff = typeof body.diff === 'string' ? body.diff.slice(0, LIMITS.diff) : '';
-  const diffHash = typeof body.diffHash === 'string' && body.diffHash ? body.diffHash.slice(0, 16) : (diff ? shortHash(diff) : '');
+  const diffHash = typeof body.diffHash === 'string' && body.diffHash ? body.diffHash : (diff ? createHash('md5').update(diff).digest('hex') : '');
   if (!diffHash) return { error: 'An outcome needs the fix it is about (diff or diffHash).' };
   return { value: { hash, diffHash, worked: body.worked, board: typeof body.board === 'string' ? body.board.slice(0, LIMITS.board) || null : null } };
 }

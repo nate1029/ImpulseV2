@@ -3,16 +3,13 @@
 
 import { Hono } from 'hono';
 import { createAuth } from './auth.js';
-import { createMailer } from './email.js';
 import { createSettingsStore } from './settings.js';
 import { createBudget } from './limits.js';
 import { createGateway } from './gateway.js';
 import { createAccountApi } from './account-api.js';
 import { createAdminApi } from './admin-api.js';
-import { createDesktopHandoff } from './desktop.js';
 import { createLearningApi } from './learning.js';
 import { createEmbedder } from './embed.js';
-import { getAccount } from './credits.js';
 
 /**
  * @param {{
@@ -28,14 +25,11 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   const runInBackground = background || ((p) => { p.catch((e) => log(`[background] ${e?.message || e}`)); });
   const settings = createSettingsStore(pool);
   const budget = createBudget(pool);
-  // A verified address opens the credit account (welcome bonus included) right away.
-  const onVerified = async (userId) => getAccount(pool, userId, await settings.get());
-  const auth = createAuth({ config, pool, sendCode: createMailer(config.email, log), onVerified, background: runInBackground });
+  const auth = createAuth({ config, pool, settings, background: runInBackground });
   const deps = { config, pool, auth, settings, budget, background: runInBackground, log, fetch: fetchImpl };
   const gateway = createGateway(deps);
   const account = createAccountApi(deps);
   const admin = createAdminApi(deps);
-  const desktop = createDesktopHandoff(deps);
   // Embeddings for semantic fix/recipe lookup; degrades to exact match without an OpenAI key.
   const embed = createEmbedder(config, fetchImpl || globalThis.fetch);
   const learning = createLearningApi({ ...deps, embed });
@@ -50,7 +44,6 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   });
 
   app.get('/health', (c) => c.json({ ok: true }));
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw));
 
   // Two lanes, one gate: the model's vendor decides which the app uses.
   app.post('/ai/v1/messages', (c) => gateway.messages(c.req.raw));
@@ -70,9 +63,6 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.post('/v1/learn/recipes', (c) => learning.shareRecipe(c.req.raw));
   app.get('/v1/learn/recipes', (c) => learning.recipes(c.req.raw));
   app.get('/v1/knowledge/manifest', (c) => learning.manifest(c.req.raw));
-
-  app.get('/desktop/complete', (c) => desktop.complete(c.req.raw));
-  app.post('/desktop/token', (c) => desktop.token(c.req.raw));
 
   app.get('/admin/api/me', (c) => admin.whoami(c.req.raw));
   app.get('/admin/api/overview', (c) => admin.overview(c.req.raw));

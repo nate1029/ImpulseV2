@@ -345,7 +345,7 @@ export function createGateway(deps) {
   const { pool, auth, settings, budget, config } = deps;
   const log = deps.log || ((m) => console.error(m));
   const upstreamFetch = deps.fetch || fetch;
-  const userKey = (id) => createHmac('sha256', config.secret).update(`anthropic-user:${id}`).digest('hex').slice(0, 32);
+  const userKey = (id) => createHmac('sha256', config.supabase.serviceRoleKey).update(`anthropic-user:${id}`).digest('hex').slice(0, 32);
 
   async function insertPending(userId, model, client, taskId = null) {
     const { rows } = await pool.query(

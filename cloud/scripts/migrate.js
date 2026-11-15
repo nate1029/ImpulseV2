@@ -10,7 +10,7 @@ if (!config) {
 }
 const pool = createPool(config.databaseURL, { max: 1 });
 try {
-  const applied = await migrate({ config, pool, log: (m) => console.log(m) });
+  const applied = await migrate({ pool, log: (m) => console.log(m) });
   console.log(applied.length ? `Done: ${applied.length} change(s).` : 'Already up to date.');
 } catch (error) {
   console.error(`Migration failed: ${error.message}`);

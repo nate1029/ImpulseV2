@@ -14,7 +14,7 @@ if (!config) {
   process.exit(1);
 }
 const pool = createPool(config.databaseURL);
-if (process.env.MIGRATE_ON_START !== '0') await migrate({ config, pool, log: (m) => console.log(m) });
+if (process.env.MIGRATE_ON_START !== '0') await migrate({ pool, log: (m) => console.log(m) });
 
 const { app } = createApp({ config, pool, staticFiles: serveStatic({ root: './public' }) });
 const port = Number(process.env.PORT) || 8787;

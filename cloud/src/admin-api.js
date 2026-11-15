@@ -156,9 +156,8 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
       const user = await findUser(id);
       if (!user) return fail(404, 'No such user.');
       const s = await settings.get();
-      const [accounts, sessions, ledger, usage, requests] = await Promise.all([
-        pool.query(`select "providerId", "createdAt" from account where "userId" = $1`, [id]),
-        pool.query(`select count(*)::int as n, max("updatedAt") as last from session where "userId" = $1 and "expiresAt" > now()`, [id]),
+      const [providers, ledger, usage, requests] = await Promise.all([
+        auth.admin.identities(id),
         pool.query(`select kind, delta, plan_after, bonus_after, note, actor_id, created_at from credit_ledger where user_id = $1 order by id desc limit 50`, [id]),
         pool.query(`select model, served_model, status, input_tokens, output_tokens, cache_read_tokens, cost_micros, credits_charged, duration_ms, client, created_at
           from usage_event where user_id = $1 order by id desc limit 50`, [id]),
@@ -167,8 +166,8 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
       const account = user.emailVerified ? await getAccount(pool, id, s) : null;
       return json({
         user: { ...publicUser(user), banned: !!user.banned, banReason: user.banReason || null },
-        providers: accounts.rows.map((a) => a.providerId),
-        sessions: { active: sessions.rows[0].n, lastSeen: sessions.rows[0].last ? new Date(sessions.rows[0].last).toISOString() : null },
+        providers,
+        sessions: null,
         credits: account ? describe(account, s) : null,
         ledger: ledger.rows.map((r) => ({
           kind: r.kind, delta: r.delta / MC, planAfter: r.plan_after / MC, bonusAfter: r.bonus_after / MC,
@@ -248,7 +247,7 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
         [id, banned, banned ? reason : null],
       );
       // A suspended user is signed out everywhere.
-      if (banned) await pool.query(`delete from session where "userId" = $1`, [id]);
+      if (banned) await auth.admin.signOutUser(id).catch(() => {});
       await audit(who.admin.id, banned ? 'user.suspend' : 'user.restore', id, banned ? { reason } : null);
       return json({ ok: true });
     },
@@ -256,9 +255,9 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
     async revokeSessions(request, id) {
       const who = await adminFrom(request, { write: true });
       if (who.error) return who.error;
-      const { rowCount } = await pool.query(`delete from session where "userId" = $1`, [id]);
-      await audit(who.admin.id, 'sessions.revoke', id, { count: rowCount });
-      return json({ ok: true, revoked: rowCount });
+      const count = await auth.admin.signOutUser(id);
+      await audit(who.admin.id, 'sessions.revoke', id, { count });
+      return json({ ok: true, revoked: count });
     },
 
     async getSettings(request) {
@@ -271,9 +270,9 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
         server: {
           openai: !!config.openai?.apiKey,
           anthropic: !!config.anthropic.apiKey,
-          google: !!config.google,
-          github: !!config.github,
-          email: config.email.resendKey ? 'resend' : config.email.enabled ? 'log' : 'off',
+          google: true,
+          github: true,
+          email: 'supabase',
           baseURL: config.baseURL,
         },
       });

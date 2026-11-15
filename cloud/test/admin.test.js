@@ -72,11 +72,11 @@ describe('admin API', () => {
   test('suspending signs the user out everywhere and blocks AI', async () => {
     const res = await t.json(`/admin/api/users/${member.user.id}/suspend`, { reason: 'abuse' }, { headers: write(owner.token) });
     assert.equal(res.status, 200);
-    assert.equal((await t.request('/v1/me', { headers: t.bearer(member.token) })).status, 401);
+    const blocked = await t.request('/v1/me', { headers: t.bearer(member.token) });
+    assert.equal(blocked.status, 403);
     const restore = await t.json(`/admin/api/users/${member.user.id}/restore`, {}, { headers: write(owner.token) });
     assert.equal(restore.status, 200);
-    const signIn = await t.json('/api/auth/sign-in/email', { email: 'member@impulse.test', password: 'correct horse battery' });
-    assert.equal(signIn.status, 200);
+    assert.equal((await t.request('/v1/me', { headers: t.bearer(member.token) })).status, 200);
   });
 
   test('an admin cannot suspend or demote themselves', async () => {

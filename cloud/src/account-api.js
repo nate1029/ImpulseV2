@@ -48,7 +48,7 @@ export function createAccountApi({ pool, auth, settings, config }) {
     async config() {
       const s = await settings.get();
       return json({
-        auth: { google: !!config.google, github: !!config.github, email: config.email.enabled, testLogin: !!config.testLogin },
+        supabase: { url: config.supabase.url, anonKey: config.supabase.anonKey },
         welcomeCredits: s.signupBonusCredits,
         freeMonthlyCredits: s.plans.free.monthlyCredits,
         freePeriodHours: s.plans.free.periodHours || null,

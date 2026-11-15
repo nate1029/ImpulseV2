@@ -1,95 +1,82 @@
-// Better Auth: Google, GitHub and email + password (verified with a 6-digit
-// code), sessions usable as bearer tokens by the desktop app, and roles/bans
-// for the admin console.
+import { getAccount } from './credits.js';
 
-import { betterAuth } from 'better-auth';
-import { admin, bearer, emailOTP } from 'better-auth/plugins';
+export function createAuth({ config, pool, settings, background = (p) => { p.catch(() => {}); } }) {
+  const { url: supabaseUrl, serviceRoleKey } = config.supabase;
+  const isAdmin = (email) => Boolean(email) && config.adminEmails.includes(String(email).toLowerCase());
 
-const DAY = 60 * 60 * 24;
+  async function getUser(accessToken) {
+    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { authorization: `Bearer ${accessToken}`, apikey: serviceRoleKey },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.id ? data : null;
+  }
 
-/**
- * @param {{ config: object, pool: import('pg').Pool, sendCode: Function, background?: (p: Promise<unknown>) => void }} deps
- */
-export function authOptions({ config, pool, sendCode, onVerified = async () => {}, background = (p) => { p.catch(() => {}); } }) {
-  const isAdminEmail = (email) => Boolean(email) && config.adminEmails.includes(String(email).toLowerCase());
-  const socialProviders = {};
-  if (config.google) socialProviders.google = { ...config.google, prompt: 'select_account' };
-  if (config.github) socialProviders.github = { ...config.github };
+  async function upsertUser(supaUser) {
+    const id = supaUser.id;
+    const email = supaUser.email || '';
+    const name = supaUser.user_metadata?.full_name
+      || supaUser.user_metadata?.name
+      || email.split('@')[0];
+    const image = supaUser.user_metadata?.avatar_url || null;
+    const emailVerified = !!supaUser.email_confirmed_at;
+    const createdAt = supaUser.created_at ? new Date(supaUser.created_at) : new Date();
+    const role = emailVerified && isAdmin(email) ? 'admin' : 'user';
+
+    const { rows } = await pool.query(
+      `insert into "user" (id, name, email, image, "emailVerified", role, "createdAt", "updatedAt")
+       values ($1, $2, $3, $4, $5, $6, $7, now())
+       on conflict (id) do update set
+         name = coalesce(nullif(excluded.name, ''), "user".name),
+         email = excluded.email,
+         image = coalesce(excluded.image, "user".image),
+         "emailVerified" = excluded."emailVerified" or "user"."emailVerified",
+         role = case when excluded.role = 'admin' then 'admin' else "user".role end,
+         "updatedAt" = now()
+       returning *, (xmax = 0) as _inserted`,
+      [id, name, email, image, emailVerified, role, createdAt],
+    );
+    const user = rows[0];
+    if (user._inserted && user.emailVerified) {
+      background((async () => getAccount(pool, id, await settings.get()))());
+    }
+    if (user.emailVerified && isAdmin(email) && user.role !== 'admin') {
+      await pool.query(`update "user" set role = 'admin' where id = $1`, [id]);
+      user.role = 'admin';
+    }
+    delete user._inserted;
+    return user;
+  }
 
   return {
-    appName: 'Impulse',
-    baseURL: config.baseURL,
-    basePath: '/api/auth',
-    secret: config.secret,
-    database: pool,
-    trustedOrigins: [config.baseURL, ...config.trustedOrigins],
-    telemetry: { enabled: false },
-    emailAndPassword: {
-      enabled: config.email.enabled,
-      requireEmailVerification: true,
-      minPasswordLength: 8,
-      maxPasswordLength: 128,
-      revokeSessionsOnPasswordReset: true,
-    },
-    emailVerification: { autoSignInAfterVerification: true },
-    socialProviders,
-    account: { accountLinking: { enabled: true, trustedProviders: ['google', 'github'] } },
-    // Desktop sessions last 30 days and renew while the app is used.
-    session: { expiresIn: 30 * DAY, updateAge: DAY },
-    rateLimit: {
-      enabled: true,
-      storage: 'database',
-      window: 60,
-      max: 120,
-      customRules: {
-        '/sign-in/email': { window: 60, max: 10 },
-        '/sign-up/email': { window: 60, max: 5 },
+    api: {
+      async getSession({ headers }) {
+        const authHeader = headers instanceof Headers
+          ? headers.get('authorization')
+          : headers?.authorization || headers?.Authorization;
+        if (!authHeader) return null;
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
+        if (!token) return null;
+        const supaUser = await getUser(token);
+        if (!supaUser) return null;
+        const user = await upsertUser(supaUser);
+        return { user, session: null };
       },
     },
-    // The client IP for rate limits. Only a single-address X-Forwarded-For is
-    // trusted (Better Auth's rule): behind Cloud Run a client that adds its own
-    // X-Forwarded-For gets a multi-address header, which lands in one shared
-    // bucket instead of a fresh limit per invented address. X-Real-IP is not
-    // read: nothing in front of the server sets it, so a client could.
-    advanced: { ipAddress: { ipAddressHeaders: ['x-forwarded-for'] } },
-    databaseHooks: {
-      user: {
-        create: {
-          // Owners listed in ADMIN_EMAILS become admins, but only with a verified address.
-          before: async (user) => (user.emailVerified && isAdminEmail(user.email) ? { data: { ...user, role: 'admin' } } : undefined),
-          // Google and GitHub addresses arrive verified: credits start now.
-          after: async (user) => { if (user.emailVerified) background(onVerified(user.id)); },
-        },
-        update: {
-          after: async (user) => {
-            if (!user.emailVerified) return;
-            if (isAdminEmail(user.email) && user.role !== 'admin') {
-              await pool.query(`update "user" set role = 'admin' where id = $1`, [user.id]);
-            }
-            background(onVerified(user.id));
-          },
-        },
+    admin: {
+      async identities(userId) {
+        const res = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
+          headers: { authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey },
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return (data.identities || []).map((i) => i.provider);
+      },
+      async signOutUser(userId) {
+        const { rowCount } = await pool.query(`delete from auth.sessions where user_id = $1::uuid`, [userId]);
+        return rowCount;
       },
     },
-    plugins: [
-      bearer(),
-      admin({ defaultRole: 'user', adminRoles: ['admin'] }),
-      emailOTP({
-        overrideDefaultEmailVerification: true,
-        sendVerificationOnSignUp: true,
-        otpLength: 6,
-        expiresIn: 600,
-        allowedAttempts: 5,
-        storeOTP: 'hashed',
-        // Dev-only: the Test button relies on a known code. Off in production.
-        ...(config.testLogin ? { generateOTP: () => '234567' } : {}),
-        // Not awaited: the response time must not reveal whether the address exists.
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          background(sendCode({ email, otp, type }));
-        },
-      }),
-    ],
   };
 }
-
-export const createAuth = (deps) => betterAuth(authOptions(deps));
