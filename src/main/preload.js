@@ -201,12 +201,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   cloud: {
     status: () => ipcRenderer.invoke('cloud:status'),
     refresh: () => ipcRenderer.invoke('cloud:refresh'),
-    signInEmail: (email, password) => ipcRenderer.invoke('cloud:sign-in-email', { email, password }),
-    signUpEmail: (name, email, password) => ipcRenderer.invoke('cloud:sign-up-email', { name, email, password }),
+    signInEmail: (email) => ipcRenderer.invoke('cloud:sign-in-email', { email }),
     verifyEmail: (email, otp) => ipcRenderer.invoke('cloud:verify-email', { email, otp }),
     resendCode: (email) => ipcRenderer.invoke('cloud:resend-code', { email }),
-    requestPasswordReset: (email) => ipcRenderer.invoke('cloud:request-password-reset', { email }),
-    resetPassword: (email, otp, password) => ipcRenderer.invoke('cloud:reset-password', { email, otp, password }),
     signInWithProvider: (provider) => ipcRenderer.invoke('cloud:sign-in-provider', { provider }),
     cancelSignIn: () => ipcRenderer.invoke('cloud:cancel-sign-in'),
     signOut: () => ipcRenderer.invoke('cloud:sign-out'),

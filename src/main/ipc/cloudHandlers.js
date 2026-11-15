@@ -8,15 +8,12 @@ const { z } = require('zod');
 const { withDebugLog } = require('../utils/logger');
 
 const email = z.string().trim().toLowerCase().email().max(254);
-const password = z.string().min(1).max(128);
 const otp = z.string().trim().regex(/^\d{6}$/);
 
 const inputs = {
-  signIn: z.object({ email, password }),
-  signUp: z.object({ name: z.string().trim().min(1).max(80), email, password: z.string().min(8).max(128) }),
+  signIn: z.object({ email }),
   verify: z.object({ email, otp }),
   emailOnly: z.object({ email }),
-  reset: z.object({ email, otp, password: z.string().min(8).max(128) }),
   provider: z.object({ provider: z.enum(['google', 'github']) }),
   upgrade: z.object({ plan: z.enum(['pro', 'max']), note: z.string().max(500).optional().nullable() }),
   days: z.object({ days: z.number().int().min(1).max(90).optional().default(30) }),
@@ -49,12 +46,9 @@ function register(ipcMain, ctx) {
     return account.status();
   }));
   ipcMain.handle('cloud:refresh', handle('cloud:refresh', null, () => account.refresh()));
-  ipcMain.handle('cloud:sign-in-email', handle('cloud:sign-in-email', inputs.signIn, ({ email: e, password: p }) => account.signInEmail(e, p)));
-  ipcMain.handle('cloud:sign-up-email', handle('cloud:sign-up-email', inputs.signUp, ({ name, email: e, password: p }) => account.signUpEmail(name, e, p)));
+  ipcMain.handle('cloud:sign-in-email', handle('cloud:sign-in-email', inputs.signIn, ({ email: e }) => account.signInEmail(e)));
   ipcMain.handle('cloud:verify-email', handle('cloud:verify-email', inputs.verify, ({ email: e, otp: code }) => account.verifyEmail(e, code)));
   ipcMain.handle('cloud:resend-code', handle('cloud:resend-code', inputs.emailOnly, ({ email: e }) => account.resendCode(e)));
-  ipcMain.handle('cloud:request-password-reset', handle('cloud:request-password-reset', inputs.emailOnly, ({ email: e }) => account.requestPasswordReset(e)));
-  ipcMain.handle('cloud:reset-password', handle('cloud:reset-password', inputs.reset, ({ email: e, otp: code, password: p }) => account.resetPassword(e, code, p)));
   ipcMain.handle('cloud:sign-in-provider', handle('cloud:sign-in-provider', inputs.provider, async ({ provider }) => {
     const result = await account.signInWithProvider(provider);
     // Back from the browser: bring Impulse to the front.

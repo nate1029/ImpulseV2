@@ -10,18 +10,11 @@ const crypto = require('crypto');
 
 const b64url = (buf) => buf.toString('base64url');
 
-function pkcePair() {
-  const verifier = b64url(crypto.randomBytes(32));
-  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
-  const state = b64url(crypto.randomBytes(16));
-  return { verifier, challenge, state };
-}
-
 /**
  * Start listening. `code` resolves with { code, finish } once the browser comes
  * back; call finish(url) to send the browser to a result page.
  * @param {{ state: string, timeoutMs?: number }} opts
- * @returns {Promise<{ port: number, code: Promise<{ code: string, finish: (url: string) => void }>, close: () => void, cancel: () => void }>}
+ * @returns {Promise<{ port: number, code: Promise<{ params: URLSearchParams, finish: (url: string) => void }>, close: () => void, cancel: () => void }>}
  */
 function listenForCode({ state, timeoutMs = 5 * 60 * 1000 }) {
   return new Promise((resolveListening, rejectListening) => {
@@ -38,16 +31,15 @@ function listenForCode({ state, timeoutMs = 5 * 60 * 1000 }) {
         res.end('Not found');
         return;
       }
-      const got = url.searchParams.get('code') || '';
       // A request without our state isn't from this sign-in: ignore it.
-      if (url.searchParams.get('state') !== state || !/^[A-Za-z0-9_-]{43}$/.test(got)) {
+      if (url.searchParams.get('state') !== state) {
         res.writeHead(400, { 'content-type': 'text/plain' });
         res.end('This sign-in link does not belong to the Impulse window that is waiting.');
         return;
       }
       clearTimeout(timer);
       settle({
-        code: got,
+        params: url.searchParams,
         finish: (target) => {
           res.writeHead(302, { location: target, 'cache-control': 'no-store' });
           // Close only once the redirect has gone out.
@@ -72,6 +64,7 @@ function listenForCode({ state, timeoutMs = 5 * 60 * 1000 }) {
         fail(Object.assign(new Error('The sign-in took too long. Try again.'), { code: 'timeout' }));
         close(true);
       }, timeoutMs);
+      timer.unref?.();
       resolveListening({
         port: server.address().port,
         code,
@@ -89,4 +82,4 @@ function listenForCode({ state, timeoutMs = 5 * 60 * 1000 }) {
   });
 }
 
-module.exports = { pkcePair, listenForCode };
+module.exports = { listenForCode };

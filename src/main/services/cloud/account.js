@@ -10,27 +10,17 @@
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { pkcePair, listenForCode } = require('./loopback');
+const crypto = require('crypto');
+const { listenForCode } = require('./loopback');
 
 const TIMEOUT_MS = 15000;
 
-/** Better Auth error codes → what to tell the person. */
-function friendly(code, status, message) {
+function friendly(data, status) {
   if (status === 429) return 'Too many tries. Wait a minute and try again.';
-  switch (code) {
-    case 'INVALID_EMAIL_OR_PASSWORD': return 'That email and password don\'t match.';
-    case 'EMAIL_NOT_VERIFIED': return 'Verify your email first. We sent you a code.';
-    case 'USER_ALREADY_EXISTS':
-    case 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL': return 'An account with this email already exists. Sign in instead.';
-    case 'PASSWORD_TOO_SHORT': return 'Use at least 8 characters for the password.';
-    case 'PASSWORD_TOO_LONG': return 'That password is too long.';
-    case 'INVALID_EMAIL': return 'That doesn\'t look like an email address.';
-    case 'INVALID_OTP': return 'That code isn\'t right.';
-    case 'OTP_EXPIRED': return 'That code expired. Send a new one.';
-    case 'TOO_MANY_ATTEMPTS': return 'Too many wrong codes. Send a new one.';
-    case 'BANNED_USER': return 'This account is suspended.';
-    default: return message || 'Something went wrong. Try again.';
-  }
+  const msg = data?.error_description || data?.msg || data?.message || data?.error?.message || '';
+  if (msg.includes('Invalid') || msg.includes('invalid') || msg.includes('expired')) return 'That code isn\'t right or has expired.';
+  if (msg.includes('banned') || msg.includes('suspended')) return 'This account is suspended.';
+  return msg || 'Something went wrong. Try again.';
 }
 
 class CloudAccount extends EventEmitter {
@@ -52,8 +42,9 @@ class CloudAccount extends EventEmitter {
     this.openExternal = openExternal;
     this.fetch = fetchImpl;
     this.version = version;
-    this.token = null;
+    this.session = null;
     this.me = null;
+    this._refreshTimer = null;
     this.serverConfig = null;
     this.offline = false;
     this.pendingSignIn = null;
@@ -66,73 +57,107 @@ class CloudAccount extends EventEmitter {
   load() {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (saved?.token) {
-        this.token = saved.encrypted
-          ? this.safeStorage.decryptString(Buffer.from(saved.token, 'base64'))
-          : saved.token;
+      if (saved?.v === 2 && saved.session) {
+        const raw = saved.encrypted
+          ? this.safeStorage.decryptString(Buffer.from(saved.session, 'base64'))
+          : saved.session;
+        this.session = JSON.parse(raw);
       }
-      // Shown until the first refresh, so the app opens signed in while offline.
       this.me = saved?.me || null;
+      if (this.session) this._scheduleRefresh();
     } catch {
-      this.token = null;
+      this.session = null;
       this.me = null;
     }
   }
 
   persist() {
-    const encrypt = !!this.token && !!this.safeStorage?.isEncryptionAvailable?.();
+    const raw = this.session ? JSON.stringify(this.session) : null;
+    const encrypt = !!raw && !!this.safeStorage?.isEncryptionAvailable?.();
     const data = {
-      v: 1,
+      v: 2,
       encrypted: encrypt,
-      token: this.token ? (encrypt ? this.safeStorage.encryptString(this.token).toString('base64') : this.token) : null,
-      me: this.token ? this.me : null,
+      session: raw ? (encrypt ? this.safeStorage.encryptString(raw).toString('base64') : raw) : null,
+      me: this.session ? this.me : null,
     };
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, JSON.stringify(data), { mode: 0o600 });
   }
 
-  setToken(token) {
-    this.token = token || null;
-    if (!token) this.me = null;
+  setSession(session) {
+    this.session = session || null;
+    if (!session) { this.me = null; clearTimeout(this._refreshTimer); }
     this.persist();
   }
 
+  get token() { return this.session?.access_token || null; }
+
   /** The session token, for the AI provider. */
   sessionToken() {
-    return this.token;
+    return this.session?.access_token || null;
   }
 
   // ── HTTP ─────────────────────────────────────────────────────────────────
 
   async request(method, pathname, { body, auth = true } = {}) {
     if (!this.baseURL) return { ok: false, status: 0, data: null, error: 'Impulse Cloud isn\'t set up in this build.' };
-    const headers = {
-      accept: 'application/json',
-      // Node's fetch sends Sec-Fetch-Mode, so Better Auth's CSRF check wants an
-      // Origin. The app is a first-party client (bearer tokens, no cookies).
-      origin: new URL(this.baseURL).origin,
-      'user-agent': `Impulse IDE/${this.version} (${process.platform})`,
-      'x-impulse-client': `Impulse IDE/${this.version}`,
-    };
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    if (auth && this.token) headers.authorization = `Bearer ${this.token}`;
-    let res;
-    try {
-      res = await this.fetch(`${this.baseURL}${pathname}`, {
-        method,
-        headers,
+    const doFetch = async () => {
+      const headers = {
+        accept: 'application/json',
+        'user-agent': `Impulse IDE/${this.version} (${process.platform})`,
+        'x-impulse-client': `Impulse IDE/${this.version}`,
+      };
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      if (auth && this.session?.access_token) headers.authorization = `Bearer ${this.session.access_token}`;
+      const res = await this.fetch(`${this.baseURL}${pathname}`, {
+        method, headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+      let data = null;
+      try { data = await res.json(); } catch {}
+      return { ok: res.ok, status: res.status, data, headers: res.headers, error: res.ok ? null : friendly(data, res.status) };
+    };
+    let result;
+    try { result = await doFetch(); } catch {
       return { ok: false, status: 0, data: null, offline: true, error: 'Can\'t reach Impulse. Check your internet connection.' };
     }
-    let data = null;
-    try {
-      data = await res.json();
-    } catch { /* empty body */ }
-    const error = res.ok ? null : friendly(data?.code, res.status, data?.message || data?.error?.message);
-    return { ok: res.ok, status: res.status, data, headers: res.headers, error };
+    if (result.status === 401 && auth && this.session?.refresh_token) {
+      await this._doRefresh();
+      if (this.session?.access_token) {
+        try { return await doFetch(); } catch {
+          return { ok: false, status: 0, data: null, offline: true, error: 'Can\'t reach Impulse. Check your internet connection.' };
+        }
+      }
+    }
+    return result;
+  }
+
+  _scheduleRefresh() {
+    clearTimeout(this._refreshTimer);
+    const exp = this.session?.expires_at;
+    if (!exp) return;
+    const delay = Math.max(0, exp * 1000 - Date.now() - 60000);
+    this._refreshTimer = setTimeout(() => this._doRefresh(), delay);
+    this._refreshTimer.unref?.();
+  }
+
+  async _doRefresh() {
+    if (!this.session?.refresh_token) return;
+    if (this._refreshing) return this._refreshing;
+    this._refreshing = (async () => {
+      const res = await this.request('POST', '/auth/v1/token?grant_type=refresh_token',
+        { body: { refresh_token: this.session.refresh_token }, auth: false });
+      if (res.ok && res.data?.access_token) {
+        this.session = { ...this.session, ...res.data };
+        this.persist();
+        this._scheduleRefresh();
+      } else if (res.status === 400 || res.status === 401) {
+        this.setSession(null);
+        this.changed();
+      }
+    })().finally(() => { this._refreshing = null; });
+    return this._refreshing;
   }
 
   // ── learning from fixes ──────────────────────────────────────────────────
@@ -170,7 +195,7 @@ class CloudAccount extends EventEmitter {
     const me = this.me;
     return {
       configured: !!this.baseURL,
-      signedIn: !!this.token && !!me,
+      signedIn: !!this.session?.access_token && !!me,
       offline: this.offline,
       user: me?.user || null,
       credits: me?.credits || null,
@@ -178,7 +203,7 @@ class CloudAccount extends EventEmitter {
       isAdmin: !!me?.isAdmin,
       announcement: me?.announcement || null,
       maintenance: !!me?.maintenance,
-      auth: this.serverConfig?.auth || null,
+      supabase: this.serverConfig?.supabase || null,
       welcomeCredits: this.serverConfig?.welcomeCredits ?? null,
       freeMonthlyCredits: this.serverConfig?.freeMonthlyCredits ?? null,
       freePeriodHours: this.serverConfig?.freePeriodHours ?? null,
@@ -204,7 +229,7 @@ class CloudAccount extends EventEmitter {
 
   /** Re-read the account (plan, credits). Signs out locally when the session is gone. */
   async refresh() {
-    if (!this.token) return this.status();
+    if (!this.session?.access_token) return this.status();
     this.refreshing ??= (async () => {
       const res = await this.request('GET', '/v1/me');
       if (res.ok) {
@@ -212,7 +237,7 @@ class CloudAccount extends EventEmitter {
         this.offline = false;
         this.persist();
       } else if (res.status === 401 || res.status === 403) {
-        this.setToken(null);
+        this.setSession(null);
         this.offline = false;
       } else if (res.offline) {
         this.offline = true;
@@ -223,51 +248,63 @@ class CloudAccount extends EventEmitter {
     return this.refreshing;
   }
 
-  async adopt(token) {
-    this.setToken(token);
+  async adopt(session) {
+    this.setSession(session);
+    this._scheduleRefresh();
     await this.refresh();
     if (!this.me) return { ok: false, error: 'Signed in, but your account could not be loaded. Try again.' };
     return { ok: true, status: this.status() };
   }
 
-  // ── email + password ─────────────────────────────────────────────────────
+  // ── email (passwordless OTP via Supabase) ───────────────────────────────
 
-  async signInEmail(email, password) {
-    const res = await this.request('POST', '/api/auth/sign-in/email', { body: { email, password }, auth: false });
-    if (res.ok) return this.adopt(res.headers.get('set-auth-token') || res.data?.token);
-    if (res.status === 403 && res.data?.code === 'EMAIL_NOT_VERIFIED') {
-      await this.resendCode(email);
-      return { ok: false, needsVerification: true, email, error: null };
+  async signInEmail(email) {
+    const supabase = (await this.config())?.supabase || this.serverConfig?.supabase;
+    if (!supabase?.url) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };
+    try {
+      const res = await this.fetch(`${supabase.url}/auth/v1/otp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: supabase.anonKey },
+        body: JSON.stringify({ email }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, error: friendly(data, res.status) };
+      }
+      return { ok: true, needsVerification: true, email };
+    } catch {
+      return { ok: false, error: 'Can\'t reach Impulse. Check your internet connection.' };
     }
-    return { ok: false, error: res.error };
-  }
-
-  async signUpEmail(name, email, password) {
-    const res = await this.request('POST', '/api/auth/sign-up/email', { body: { name, email, password }, auth: false });
-    if (!res.ok) return { ok: false, error: res.error };
-    return { ok: true, needsVerification: true, email };
   }
 
   async verifyEmail(email, otp) {
-    const res = await this.request('POST', '/api/auth/email-otp/verify-email', { body: { email, otp }, auth: false });
-    if (!res.ok) return { ok: false, error: res.error };
-    return this.adopt(res.headers.get('set-auth-token') || res.data?.token);
+    const supabase = (await this.config())?.supabase || this.serverConfig?.supabase;
+    if (!supabase?.url) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };
+    try {
+      const res = await this.fetch(`${supabase.url}/auth/v1/verify`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: supabase.anonKey },
+        body: JSON.stringify({ email, token: otp, type: 'email' }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, error: friendly(data, res.status) };
+      }
+      const data = await res.json();
+      return this.adopt({
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
+        expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
+      });
+    } catch {
+      return { ok: false, error: 'Can\'t reach Impulse. Check your internet connection.' };
+    }
   }
 
   async resendCode(email) {
-    const res = await this.request('POST', '/api/auth/email-otp/send-verification-otp', { body: { email, type: 'email-verification' }, auth: false });
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
-  }
-
-  async requestPasswordReset(email) {
-    const res = await this.request('POST', '/api/auth/email-otp/request-password-reset', { body: { email }, auth: false });
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
-  }
-
-  async resetPassword(email, otp, password) {
-    const res = await this.request('POST', '/api/auth/email-otp/reset-password', { body: { email, otp, password }, auth: false });
-    if (!res.ok) return { ok: false, error: res.error };
-    return this.signInEmail(email, password);
+    return this.signInEmail(email);
   }
 
   // ── Google / GitHub through the browser ──────────────────────────────────
@@ -276,7 +313,7 @@ class CloudAccount extends EventEmitter {
     if (!['google', 'github'].includes(provider)) return { ok: false, error: 'Unknown sign-in method.' };
     if (!this.baseURL) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };
     this.cancelSignIn();
-    const { verifier, challenge, state } = pkcePair();
+    const state = crypto.randomBytes(16).toString('base64url');
     let listener;
     try {
       listener = await listenForCode({ state });
@@ -288,14 +325,19 @@ class CloudAccount extends EventEmitter {
     this.changed();
     const done = (status) => `${this.baseURL}/desktop/done/?status=${status}`;
     try {
-      await this.openExternal(`${this.baseURL}/sign-in/?${new URLSearchParams({ desktop: '1', provider, port: String(listener.port), state, challenge })}`);
-      const { code, finish } = await listener.code;
-      const res = await this.request('POST', '/desktop/token', { body: { code, verifier }, auth: false });
-      if (!res.ok || !res.data?.token) {
+      await this.openExternal(`${this.baseURL}/sign-in/?${new URLSearchParams({ desktop: '1', provider, port: String(listener.port), state })}`);
+      const { params, finish } = await listener.code;
+      const accessToken = params.get('access_token');
+      if (!accessToken) {
         finish(done('error'));
-        return { ok: false, error: res.error || 'The sign-in couldn\'t be completed. Try again.' };
+        return { ok: false, error: 'The sign-in didn\'t finish. Try again.' };
       }
-      const result = await this.adopt(res.data.token);
+      const session = {
+        access_token: accessToken,
+        refresh_token: params.get('refresh_token') || '',
+        expires_at: Number(params.get('expires_at')) || Math.floor(Date.now() / 1000) + 3600,
+      };
+      const result = await this.adopt(session);
       finish(done(result.ok ? 'ok' : 'error'));
       return result;
     } catch (error) {
@@ -316,8 +358,18 @@ class CloudAccount extends EventEmitter {
 
   async signOut() {
     this.cancelSignIn();
-    if (this.token) await this.request('POST', '/api/auth/sign-out', { body: {} }).catch(() => {});
-    this.setToken(null);
+    if (this.session?.access_token) {
+      const supaUrl = this.serverConfig?.supabase?.url;
+      const anonKey = this.serverConfig?.supabase?.anonKey;
+      if (supaUrl && anonKey) {
+        this.fetch(`${supaUrl}/auth/v1/logout`, {
+          method: 'POST',
+          headers: { apikey: anonKey, authorization: `Bearer ${this.session.access_token}` },
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => {});
+      }
+    }
+    this.setSession(null);
     this.offline = false;
     this.changed();
     return { ok: true, status: this.status() };

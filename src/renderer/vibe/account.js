@@ -126,7 +126,7 @@ export function createAccount({ api, onSignedIn }) {
     function show(step) {
       fill(d.body);
       err.show('');
-      const auth = status.auth || { google: true, github: true, email: true };
+      const auth = status.supabase ? { google: true, github: true, email: true } : {};
 
       if (!status.configured) {
         add(d.body,
@@ -147,19 +147,18 @@ export function createAccount({ api, onSignedIn }) {
           return;
         }
         const mail = field('Email', { type: 'email', autocomplete: 'email', required: true, value: email });
-        const pass = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
-        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Sign in', dataset: { label: 'Sign in' } });
-        const form = h('form', { class: 'v-form', novalidate: true }, mail.row, pass.row, submit);
+        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Continue with email', dataset: { label: 'Continue with email' } });
+        const form = h('form', { class: 'v-form', novalidate: true }, mail.row, submit);
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           email = mail.input.value.trim();
-          if (!email || !pass.input.value) return err.show('Enter your email and password.');
-          busy(submit, true, 'Signing in…');
-          const result = await api.cloud.signInEmail(email, pass.input.value);
-          busy(submit, false, 'Signing in…');
+          if (!email) return err.show('Enter your email.');
+          busy(submit, true, 'Sending code…');
+          const result = await api.cloud.signInEmail(email);
+          busy(submit, false, 'Sending code…');
           if (await finished(result)) return;
           if (result?.needsVerification) return show('verify');
-          err.show(result?.error || 'Could not sign in.');
+          err.show(result?.error || 'Could not send the code.');
         });
         add(d.body, 
           h('h2', { text: pendingPrompt ? 'Sign in to send this' : 'Sign in to Impulse' }),
@@ -168,37 +167,8 @@ export function createAccount({ api, onSignedIn }) {
           providers.length ? h('div', { class: 'v-form' }, providers) : null,
           providers.length && auth.email ? h('div', { class: 'v-or', text: 'or' }) : null,
           auth.email ? form : null,
-          err.el,
-          auth.email ? h('div', { class: 'v-links' },
-            h('button', { type: 'button', class: 'v-link', text: 'Create an account', onclick: () => show('signup') }),
-            h('button', { type: 'button', class: 'v-link', text: 'Forgot password?', onclick: () => show('forgot') })) : null);
+          err.el);
         requestAnimationFrame(() => (auth.email ? mail.input : d.body.querySelector('button.v-btn'))?.focus());
-        return;
-      }
-
-      if (step === 'signup') {
-        const name = field('Name', { autocomplete: 'name', required: true, maxlength: '80' });
-        const mail = field('Email', { type: 'email', autocomplete: 'email', required: true, value: email });
-        const pass = field('Password', { type: 'password', autocomplete: 'new-password', required: true, minlength: '8', maxlength: '128', placeholder: 'At least 8 characters' });
-        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Create account', dataset: { label: 'Create account' } });
-        const form = h('form', { class: 'v-form', novalidate: true }, name.row, mail.row, pass.row, submit);
-        form.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          email = mail.input.value.trim();
-          if (!name.input.value.trim() || !email) return err.show('Enter your name and email.');
-          if (pass.input.value.length < 8) return err.show('Use at least 8 characters for the password.');
-          busy(submit, true, 'Creating…');
-          const result = await api.cloud.signUpEmail(name.input.value.trim(), email, pass.input.value);
-          busy(submit, false, 'Creating…');
-          if (!result?.ok) return err.show(result?.error || 'Could not create the account.');
-          show('verify');
-        });
-        add(d.body, 
-          h('h2', { text: 'Create your account' }),
-          h('p', { class: 'v-sub', text: welcome }),
-          note, form, err.el,
-          h('div', { class: 'v-links' }, h('span', { text: 'Have an account?' }), h('button', { type: 'button', class: 'v-link', text: 'Sign in', onclick: () => show('choose') })));
-        requestAnimationFrame(() => name.input.focus());
         return;
       }
 
@@ -245,45 +215,6 @@ export function createAccount({ api, onSignedIn }) {
           h('p', { class: 'v-sub' }, 'We sent a 6-digit code to ', h('strong', { text: email }), '. It expires in 10 minutes.'),
           form, err.el,
           h('div', { class: 'v-links' }, resend, h('button', { type: 'button', class: 'v-link', text: 'Use another email', onclick: () => show('choose') })));
-        requestAnimationFrame(() => code.input.focus());
-        return;
-      }
-
-      if (step === 'forgot') {
-        const mail = field('Email', { type: 'email', autocomplete: 'email', required: true, value: email });
-        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Send code', dataset: { label: 'Send code' } });
-        const form = h('form', { class: 'v-form', novalidate: true }, mail.row, submit);
-        form.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          email = mail.input.value.trim();
-          if (!email) return err.show('Enter your email.');
-          busy(submit, true, 'Sending…');
-          const result = await api.cloud.requestPasswordReset(email);
-          busy(submit, false, 'Sending…');
-          if (!result?.ok) return err.show(result?.error || 'Could not send the code.');
-          show('reset');
-        });
-        add(d.body, h('h2', { text: 'Reset your password' }), h('p', { class: 'v-sub', text: 'We\'ll email you a code to choose a new one.' }), form, err.el,
-          h('div', { class: 'v-links' }, h('button', { type: 'button', class: 'v-link', text: 'Back to sign in', onclick: () => show('choose') })));
-        requestAnimationFrame(() => mail.input.focus());
-        return;
-      }
-
-      if (step === 'reset') {
-        const code = field('Code', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', code: true });
-        const pass = field('New password', { type: 'password', autocomplete: 'new-password', minlength: '8', maxlength: '128', placeholder: 'At least 8 characters' });
-        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Set password and sign in', dataset: { label: 'Set password and sign in' } });
-        const form = h('form', { class: 'v-form', novalidate: true }, code.row, pass.row, submit);
-        form.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          if (!/^\d{6}$/.test(code.input.value.trim())) return err.show('Enter the 6-digit code from the email.');
-          if (pass.input.value.length < 8) return err.show('Use at least 8 characters for the password.');
-          busy(submit, true, 'Saving…');
-          const result = await api.cloud.resetPassword(email, code.input.value.trim(), pass.input.value);
-          busy(submit, false, 'Saving…');
-          if (!(await finished(result))) err.show(result?.error || 'Could not reset the password.');
-        });
-        add(d.body, h('h2', { text: 'Choose a new password' }), h('p', { class: 'v-sub' }, 'Enter the code we sent to ', h('strong', { text: email }), '.'), form, err.el);
         requestAnimationFrame(() => code.input.focus());
         return;
       }
