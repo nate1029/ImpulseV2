@@ -123,6 +123,28 @@ export function createAccount({ api, onSignedIn }) {
       return false;
     }
 
+    // Bring your own key: works with or without Impulse Cloud.
+    function keyForm() {
+      const keyErr = errorBox();
+      const k = field('API key', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-… (OpenAI) or sk-ant-… (Anthropic)' });
+      const submit = h('button', { type: 'submit', class: 'v-btn block', text: 'Use my key', dataset: { label: 'Use my key' } });
+      const form = h('form', { class: 'v-form', novalidate: true }, k.row, submit, keyErr.el);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        busy(submit, true, 'Checking…');
+        const result = await api.ai.ownKey.set(k.input.value).catch((x) => ({ success: false, error: x?.message }));
+        busy(submit, false, 'Checking…');
+        if (!result?.success) return keyErr.show(result?.error || 'Could not use that key.');
+        d.close();
+        toast(`Using your ${result.vendor === 'claude' ? 'Anthropic' : 'OpenAI'} key. It stays on this computer.`);
+        onSignedIn?.(status);
+      });
+      return h('div', {},
+        h('div', { class: 'v-or', text: 'or use your own API key' }),
+        h('p', { class: 'v-sub', text: 'Calls go straight from this computer to OpenAI or Anthropic, billed to you. The key is stored encrypted on this machine.' }),
+        form);
+    }
+
     function show(step) {
       fill(d.body);
       err.show('');
@@ -130,8 +152,11 @@ export function createAccount({ api, onSignedIn }) {
 
       if (!status.configured) {
         add(d.body,
-          h('h2', { text: 'Impulse Cloud isn\'t connected' }),
-          h('p', { class: 'v-sub', text: 'This build of Impulse has no cloud address, so accounts, credits and the AI are off. The simulator and the IDE still work. A build with a cloud address brings the AI back.' }));
+          h('h2', { text: pendingPrompt ? 'Add an API key to send this' : 'Use your own API key' }),
+          h('p', { class: 'v-sub', text: 'This build has no Impulse Cloud address, so accounts and credits are off. Paste your own key to use the AI.' }),
+          note,
+          keyForm());
+        requestAnimationFrame(() => d.body.querySelector('input')?.focus());
         return;
       }
 
@@ -143,7 +168,9 @@ export function createAccount({ api, onSignedIn }) {
         if (!providers.length && !auth.email) {
           add(d.body,
             h('h2', { text: 'Sign-in isn\'t open yet' }),
-            h('p', { class: 'v-sub', text: 'Impulse Cloud is running, but no way to sign in has been switched on yet. The simulator and the IDE work meanwhile; try again later.' }));
+            h('p', { class: 'v-sub', text: 'Impulse Cloud is running, but no way to sign in has been switched on yet. Use your own key meanwhile.' }),
+            note,
+            keyForm());
           return;
         }
         const mail = field('Email', { type: 'email', autocomplete: 'email', required: true, value: email });
@@ -167,7 +194,8 @@ export function createAccount({ api, onSignedIn }) {
           providers.length ? h('div', { class: 'v-form' }, providers) : null,
           providers.length && auth.email ? h('div', { class: 'v-or', text: 'or' }) : null,
           auth.email ? form : null,
-          err.el);
+          err.el,
+          keyForm());
         requestAnimationFrame(() => (auth.email ? mail.input : d.body.querySelector('button.v-btn'))?.focus());
         return;
       }

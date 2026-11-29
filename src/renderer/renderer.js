@@ -41,6 +41,7 @@ const state = window.state = {
     aiPanelMinimized: false,
     aiPanelWidth: 400,
     aiProviderConfigured: false,
+    aiDemo: false,
     aiMode: 'agent',
     aiModelSuggestion: null,
     aiTokensUsed: 0,       // cumulative input tokens this session
@@ -1071,7 +1072,7 @@ async function runHardwareTests() {
     hardwareTestsRunning = true;
     try {
         if (!await saveAllFiles()) return;
-        const context = simulationContext();
+        const context = simulationContext(state.selectedBoard);
         container.innerHTML = `<p class="tests-hint">Compiling for the simulated ${escapeHtml(context.label)}…</p>`;
         const result = await runSimulatorCheck({
             sketchPath: state.currentSketch,
@@ -3763,7 +3764,8 @@ async function restoreAIPreferences() {
 
 /** The line under the IDE composer: whether Impulse AI can answer, or what to do first. */
 function refreshAIStatus() {
-    if (state.aiProviderConfigured) updateAIStatus('Ready · Impulse AI');
+    if (state.aiDemo) updateAIStatus('Ready · OpenAI');
+    else if (state.aiProviderConfigured) updateAIStatus('Ready · Impulse AI');
     else updateAIStatus('Sign in to Impulse (the person icon) to use the AI');
 }
 
@@ -3774,17 +3776,24 @@ function refreshAIStatus() {
  * @returns {Promise<{ ok: boolean, provider?: string, needsSignIn?: boolean, error?: string }>}
  */
 async function readyAIModel() {
+    const res = await window.electronAPI.ai.ready().catch((e) => ({ success: false, error: e?.message }));
+    if (res?.success) {
+        state.aiDemo = !!res.demo;
+        state.aiProviderConfigured = true;
+        refreshAIStatus();
+        return { ok: true, provider: res.demo ? 'openai' : 'impulse' };
+    }
+    state.aiDemo = false;
     const status = await window.electronAPI.cloud.status().catch(() => null);
-    if (!status?.configured) return { ok: false, error: 'This build of Impulse has no cloud address, so its AI is off.' };
+    // No cloud: the sign-in dialog offers your own API key instead.
+    if (!status?.configured) return { ok: false, needsSignIn: true };
     if (!status.signedIn) {
         state.aiProviderConfigured = false;
         refreshAIStatus();
         return { ok: false, needsSignIn: true };
     }
-    const res = await window.electronAPI.ai.ready().catch((e) => ({ success: false, error: e?.message }));
-    state.aiProviderConfigured = !!res?.success;
+    state.aiProviderConfigured = false;
     refreshAIStatus();
-    if (res?.success) return { ok: true, provider: 'impulse' };
     if (res?.needsSignIn) return { ok: false, needsSignIn: true };
     return { ok: false, error: res?.error || 'Impulse AI isn\'t available right now.' };
 }
@@ -3800,6 +3809,7 @@ async function ensureAIModel({ quiet = false, pendingPrompt = null } = {}) {
 
 /** Signing in makes Impulse AI ready; signing out takes it away. */
 function followAccount(status) {
+    if (state.aiDemo) return;
     if (status?.signedIn) {
         readyAIModel();
     } else if (state.aiProviderConfigured) {
@@ -3992,7 +4002,7 @@ async function verifyAiEdit() {
             pending.remove();
             return;
         }
-        const result = await runSimulatorCheck({ sketchPath: state.currentSketch, code: state.editor.getValue() });
+        const result = await runSimulatorCheck({ sketchPath: state.currentSketch, code: state.editor.getValue(), context: simulationContext(state.selectedBoard) });
         const card = renderVerifyCard(result, {
             onFix: (failures) => {
                 const input = document.getElementById('aiInput');
@@ -5204,8 +5214,7 @@ function setupBuildStream() {
             const name = buildBoardName(ev.fqbn);
             showOutputTab('console');
             logToConsole(ev.kind === 'upload' ? `Uploading to ${name} on ${ev.port}…` : `Compiling for ${name}…`, 'info');
-            setButtonState('compileBtn', true, 'Verify');
-            setButtonState('uploadBtn', true, 'Upload');
+            setButtonState(ev.kind === 'upload' ? 'uploadBtn' : 'compileBtn', true, ev.kind === 'upload' ? 'Upload' : 'Verify');
             updateBuildButtons();
             return;
         }
@@ -5544,7 +5553,7 @@ async function verifyInSimulator() {
     if (state.currentFile && !await saveFile({ quiet: true })) return null;
     if (!state.currentSketch || !isSimulatableBoard(state.selectedBoard) || !state.editor) return null;
     try {
-        const result = await runSimulatorCheck({ sketchPath: state.currentSketch, code: state.editor.getValue() });
+        const result = await runSimulatorCheck({ sketchPath: state.currentSketch, code: state.editor.getValue(), context: simulationContext(state.selectedBoard) });
         const report = document.getElementById('testsOutput');
         if (report) renderTestReport(report, result, { title: 'AI edit check' });
         return result;

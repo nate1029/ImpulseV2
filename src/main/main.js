@@ -28,6 +28,8 @@ const { CloudAccount } = require('./services/cloud/account');
 const { cloudURL } = require('./services/cloud/config');
 const ChatStore = require('./services/chatStore');
 const { registerAllIpc } = require('./ipc');
+
+const { OwnKey } = require('./services/ai/ownKey');
 const { debug } = require('./utils/logger');
 const notifications = require('./utils/notifications');
 const WorkspaceStore = require('./services/workspaceStore');
@@ -72,6 +74,7 @@ let learning = null;
 let workspace;
 let esp32sim;
 let projectFiles;
+let ownKey;
 
 // The view on screen (chat mode or the IDE): the menu's labels follow it.
 let shellMode = 'vibe';
@@ -485,6 +488,18 @@ app.whenReady().then(() => {
   // One Impulse AI: the server picks the model per turn; the lane takes the account's session.
   aiAgent.router = ({ kind, escalate }) => cloudAccount.route(kind, escalate);
   aiAgent.credential = () => cloudAccount.sessionToken();
+  // Your own OpenAI/Anthropic key (env, .env.local, or saved in the app) skips Impulse sign-in.
+  ownKey = new OwnKey({
+    file: path.join(app.getPath('userData'), 'own-key.json'),
+    safeStorage,
+    envFile: app.isPackaged ? null : path.join(__dirname, '../../.env.local'),
+  });
+  try {
+    const found = ownKey.load();
+    if (found && ownKey.apply(aiAgent, found.key)) console.log(`[own-key] Using your ${aiAgent.ownKey} key. Sign-in is skipped.`);
+  } catch (error) {
+    console.warn('[own-key] Saved key not usable:', error.message);
+  }
 
   projectFiles = new ProjectFiles({
     uiState,
@@ -590,33 +605,11 @@ app.whenReady().then(() => {
 
   arduinoService.serialMonitor = serialMonitor;
   // Lines are assembled in the main process and pushed in batches.
-  serialMonitor.on('lines', (batch) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:lines', batch);
-  });
-  serialMonitor.on('cleared', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:cleared');
-  });
-  serialMonitor.on('data', (data) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:data', data);
-  });
-  serialMonitor.on('error', (error) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:error', error?.message ?? '');
-  });
-  serialMonitor.on('connected', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:connected');
-  });
-  serialMonitor.on('disconnected', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:disconnected');
-  });
-  serialMonitor.on('reconnecting', (info) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:reconnecting', info);
-  });
-  serialMonitor.on('reconnected', (info) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:reconnected', info);
-  });
-  serialMonitor.on('reconnect-failed', (info) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('serial:reconnect-failed', info);
-  });
+  const toWindow = (channel, ...args) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args); };
+  for (const name of ['lines', 'cleared', 'data', 'connected', 'disconnected', 'reconnecting', 'reconnected', 'reconnect-failed']) {
+    serialMonitor.on(name, (...args) => toWindow(`serial:${name}`, ...args));
+  }
+  serialMonitor.on('error', (error) => toWindow('serial:error', error?.message ?? ''));
 
   createWindow();
 
@@ -624,8 +617,6 @@ app.whenReady().then(() => {
   notifications.setMainWindow(mainWindow);
 
   // Auto-updater (check for updates 5s after launch, then every 4 hours).
-  // Each channel is registered exactly once: a partial failure in the real path
-  // must not leave a handler behind that the catch path then collides with.
   let updaterService = null;
   try {
     const AutoUpdaterService = require('./services/autoUpdater');
@@ -636,12 +627,6 @@ app.whenReady().then(() => {
     console.warn('Auto-updater not available:', err.message);
     updaterService = null;
   }
-  ipcMain.handle('updater:check', async () =>
-    updaterService ? updaterService.checkForUpdates() : { available: false });
-  ipcMain.handle('updater:download', async () =>
-    updaterService ? updaterService.downloadUpdate() : { success: false, error: 'Updater not available' });
-  ipcMain.handle('updater:install', () =>
-    updaterService ? updaterService.quitAndInstall() : { success: false, error: 'Updater not available' });
 
   const ctx = {
     mainWindow,
@@ -662,7 +647,9 @@ app.whenReady().then(() => {
     problemReporter,
     toolchain,
     esp32sim,
-    projectFiles
+    projectFiles,
+    ownKey,
+    updaterService
   };
   registerAllIpc(ipcMain, ctx);
 

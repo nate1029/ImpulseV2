@@ -8,6 +8,7 @@ const { generateCircuit } = require('../services/ai/circuitGenerator');
 const { verifyExecution } = require('../services/ai/agentVerify');
 const { parseOrDefault, schemas } = require('./schemas');
 const { withDebugLog } = require('../utils/logger');
+const { vendorOf, mask } = require('../services/ai/ownKey');
 
 const defaultFail = { success: false, error: 'Invalid input' };
 
@@ -17,11 +18,13 @@ const defaultFail = { success: false, error: 'Invalid input' };
  * @param {{ aiAgent: import('../services/ai/agent'), cloudAccount: import('../services/cloud/account').CloudAccount, uiState: Record<string, unknown> }} ctx
  */
 function register(ipcMain, ctx) {
-  const { aiAgent, cloudAccount, uiState, projectFiles } = ctx;
+  const { aiAgent, cloudAccount, uiState, projectFiles, ownKey } = ctx;
 
   // Signing in, out or into another account: the model the server chose for
   // the old account no longer applies, and the lane needs the new token.
   cloudAccount.on('change', () => {
+    // Your own key is not an Impulse session; don't wipe it when the account has none.
+    if (aiAgent.ownKey) return;
     aiAgent.forgetRoutes();
     const current = aiAgent.currentProvider;
     const token = cloudAccount.sessionToken();
@@ -34,6 +37,7 @@ function register(ipcMain, ctx) {
 
   /** Whether Impulse AI can answer: signed in, and a model routed. */
   ipcMain.handle('ai:ready', withDebugLog('ai:ready', async () => {
+    if (aiAgent.ownKey) return { success: true, demo: true, ownKey: aiAgent.ownKey };
     if (!cloudAccount.sessionToken()) return { success: false, needsSignIn: true, error: 'Sign in to Impulse to use AI.' };
     try {
       await aiAgent.ready();
@@ -42,6 +46,31 @@ function register(ipcMain, ctx) {
       if (error?.code === 'signed_out') return { success: false, needsSignIn: true, error: error.message };
       return { success: false, error: error?.message ?? 'Impulse AI is not available right now.' };
     }
+  }));
+
+  ipcMain.handle('ai:own-key:get', withDebugLog('ai:own-key:get', async () => {
+    const found = ownKey?.load();
+    return { success: true, vendor: aiAgent.ownKey || null, masked: found ? mask(found.key) : null, source: found?.source || null };
+  }));
+
+  ipcMain.handle('ai:own-key:set', withDebugLog('ai:own-key:set', async (event, key) => {
+    const clean = typeof key === 'string' ? key.trim() : '';
+    if (!clean || clean.length > 400 || !vendorOf(clean)) return { success: false, error: 'Paste an OpenAI key (sk-…) or an Anthropic key (sk-ant-…).' };
+    try {
+      ownKey.apply(aiAgent, clean);
+      ownKey.save(clean);
+      return { success: true, vendor: aiAgent.ownKey };
+    } catch (error) {
+      return { success: false, error: error?.message ?? 'Could not use that key.' };
+    }
+  }));
+
+  ipcMain.handle('ai:own-key:clear', withDebugLog('ai:own-key:clear', async () => {
+    ownKey?.clear();
+    aiAgent.ownKey = null;
+    aiAgent.currentProvider = null;
+    aiAgent.router = ({ kind, escalate }) => cloudAccount.route(kind, escalate);
+    return { success: true };
   }));
 
   ipcMain.handle('ai:generate-circuit', withDebugLog('ai:generate-circuit', async (event, sketchCode, options) => {
@@ -102,7 +131,7 @@ function register(ipcMain, ctx) {
       return { success: true, data: result };
     } catch (error) {
       if (error?.stopped) return { success: false, stopped: true, error: 'Stopped' };
-      if (error?.code === 'signed_out' || !cloudAccount.sessionToken()) return { success: false, code: 'signed_out', error: 'Sign in to Impulse to use AI.' };
+      if (!aiAgent.ownKey &&(error?.code === 'signed_out' || !cloudAccount.sessionToken())) return { success: false, code: 'signed_out', error: 'Sign in to Impulse to use AI.' };
       return { success: false, code: error?.code, error: error?.message ?? 'Process query failed' };
     } finally {
       if (running === turn) running = null;

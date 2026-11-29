@@ -182,6 +182,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     verifyExecution: (obs) => ipcRenderer.invoke('ai:verify-execution', obs),
     /** Whether Impulse AI can answer (signed in, a model routed); needsSignIn otherwise. */
     ready: () => ipcRenderer.invoke('ai:ready'),
+    ownKey: {
+      get: () => ipcRenderer.invoke('ai:own-key:get'),
+      set: (key) => ipcRenderer.invoke('ai:own-key:set', key),
+      clear: () => ipcRenderer.invoke('ai:own-key:clear'),
+    },
     analyzeError: (errorMessage, context) => ipcRenderer.invoke('ai:analyze-error', errorMessage, context),
     analyzeSerial: (serialOutput, lines) => ipcRenderer.invoke('ai:analyze-serial', serialOutput, lines),
     summarizeHistory: () => ipcRenderer.invoke('ai:summarize-history'),

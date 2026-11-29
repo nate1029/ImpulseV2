@@ -23,6 +23,7 @@ const platformioHandlers = require('./platformioHandlers');
 const gitHandlers = require('./gitHandlers');
 const esp32simHandlers = require('./esp32simHandlers');
 const projectHandlers = require('./projectHandlers');
+const updaterHandlers = require('./updaterHandlers');
 
 /**
  * Register all IPC handlers. Requires ipcMain and a context object with services and state.
@@ -63,6 +64,7 @@ function registerAllIpc(ipcMain, ctx) {
   gitHandlers.register(ipcMain, ctx);
   esp32simHandlers.register(ipcMain, ctx);
   projectHandlers.register(ipcMain, ctx);
+  updaterHandlers.register(ipcMain, ctx);
 }
 
 module.exports = { registerAllIpc };
