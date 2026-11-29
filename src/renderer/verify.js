@@ -5,16 +5,20 @@
 import { runHeadless, summarizeTrace } from './simulation/headless.js';
 import { programOf } from './simulation/runners.js';
 import { parseExpectations, evaluateExpectations } from './simulation/expectations.js';
-import { boardForFqbn, BOARDS } from './simulation/boards.js';
+import { boardForFqbn, BOARDS, simulationTarget } from './simulation/boards.js';
 
 /** True when the simulator can run sketches for this FQBN (or none is selected). */
 export function isSimulatableBoard(fqbn) {
   return !fqbn || boardForFqbn(fqbn) !== null;
 }
 
-/** Board, FQBN and circuit the simulator view currently uses. */
-export function simulationContext() {
-  return window.simManager?.simulationContext?.() || { board: 'uno', fqbn: BOARDS.uno.fqbn, label: BOARDS.uno.label, circuit: null };
+/** Board, FQBN and circuit the simulator view currently uses.
+ *  @param {string} [fallbackFqbn] IDE-selected FQBN used when the sim panel isn't open. */
+export function simulationContext(fallbackFqbn) {
+  if (window.simManager?.simulationContext) return window.simManager.simulationContext();
+  const target = fallbackFqbn ? simulationTarget(fallbackFqbn) : null;
+  if (target) return { board: target.board.id, fqbn: target.fqbn, mcu: target.mcu, label: target.board.label, circuit: null };
+  return { board: 'uno', fqbn: BOARDS.uno.fqbn, label: BOARDS.uno.label, circuit: null };
 }
 
 /**

@@ -55,7 +55,8 @@ class Esp32Simulator extends EventEmitter {
     const image = this.builder.imageForRun(imageId);
     if (!image) throw new Error('The compiled program is gone. Run the sketch again.');
     const arch = Esp32Session.archOf(image.chip);
-    const qemu = this.qemu.binary(arch);
+    let qemu = this.qemu.binary(arch);
+    if (!qemu) qemu = await this.qemu.ensure(arch);
     if (!qemu) throw new Error('The ESP32 emulator isn\'t installed.');
     while (this.sessions.size >= MAX_SESSIONS) this.stop(this.sessions.keys().next().value);
     const id = this._nextId++;

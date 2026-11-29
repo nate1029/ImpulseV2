@@ -393,6 +393,12 @@ function renderThread() {
   requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
 }
 
+function scrollIfNear() {
+  if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120) {
+    requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
+  }
+}
+
 function append(node) {
   const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
   thread.append(node);
@@ -431,6 +437,7 @@ function liveMessage() {
       last = { label: text, at: now, li, ms: 0 };
       steps.push(last);
       label.textContent = text;
+      scrollIfNear();
     },
     finish() {
       clearInterval(tick);
@@ -831,14 +838,14 @@ function onBuildEvent(ev) {
     setEmpty(false);
     // During an agent turn the card goes above the live answer; otherwise at the end.
     const working = thread.querySelector('.v-msg-ai[aria-busy="true"]:not([data-build])');
-    if (working) thread.insertBefore(liveBuild.el, working);
+    if (working) { thread.insertBefore(liveBuild.el, working); scrollIfNear(); }
     else append(liveBuild.el);
     setAnnounce(`${title}…`, 'amber', { pulse: true });
     return;
   }
   if (!liveBuild || ev.jobId !== liveBuild.id) return;
-  if (ev.phase === 'output') liveBuild.lines(ev.lines);
-  else if (ev.phase === 'stage') liveBuild.stage(ev.label);
+  if (ev.phase === 'output') { liveBuild.lines(ev.lines); scrollIfNear(); }
+  else if (ev.phase === 'stage') { liveBuild.stage(ev.label); scrollIfNear(); }
   else if (ev.phase === 'progress') liveBuild.progress(ev.percent);
   else if (ev.phase === 'done') {
     const live = liveBuild;

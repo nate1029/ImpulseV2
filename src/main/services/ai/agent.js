@@ -47,15 +47,15 @@ function safeJson(text) {
 function toolRecordLine(name, args, result) {
   const a = typeof args === 'string' ? safeJson(args) : (args || {});
   const parts = [name];
-  if (a.file) parts.push(`file=${String(a.file).split(/[\\/]/).pop()}`);
-  if (name === 'edit_code' || name === 'replace_in_code') {
-    if (a.line !== undefined) parts.push(`line=${a.line}`);
-    else if (a.old_code) parts.push(`"${String(a.old_code).slice(0, 80).replace(/\n/g, '↵')}"`);
-  } else if (name === 'search_code') {
-    const q = a.query || a.pattern || a.text;
-    if (q) parts.push(`"${String(q).slice(0, 80)}"`);
-  } else if (name === 'get_editor_code') {
-    if (a.startLine !== undefined) parts.push(`lines=${a.startLine}-${a.endLine ?? '…'}`);
+  // The names are the tools' own (toolSchema.js): a path inside the sketch folder keeps its folders.
+  if (a.file) parts.push(`file=${a.file}`);
+  if (name === 'edit_code') {
+    if (a.operation) parts.push(a.operation);
+    if (a.startLine !== undefined) parts.push(`lines=${a.startLine}-${a.endLine ?? a.startLine}`);
+  } else if (name === 'replace_in_code' || name === 'search_code') {
+    if (a.searchText) parts.push(`"${String(a.searchText).slice(0, 80).replace(/\n/g, '↵')}"`);
+  } else if (name === 'compile_sketch' || name === 'upload_sketch') {
+    if (a.boardFQBN) parts.push(`board=${a.boardFQBN}`);
   }
   const outcome = !result || result.success !== false
     ? 'ok'

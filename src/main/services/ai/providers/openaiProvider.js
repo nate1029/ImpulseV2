@@ -22,6 +22,9 @@ const MODEL_RULES = {
   'gpt-5.5': { reasoning: true, maxOutput: 128000 },
   'gpt-5.4-mini': { reasoning: true, maxOutput: 128000 },
   'gpt-5.4-nano': { reasoning: true, maxOutput: 128000 },
+  // ponytail: demo keys usually have these; they do not take reasoning items.
+  'gpt-4.1': { reasoning: false, maxOutput: 32000 },
+  'gpt-4o': { reasoning: false, maxOutput: 16000 },
 };
 
 const DEFAULT_MAX_TOKENS = 32000;
@@ -119,8 +122,8 @@ class OpenAIProvider extends BaseProvider {
       // Nothing is kept upstream; the reasoning comes back encrypted so the
       // next tool step can carry it.
       store: false,
-      include: ['reasoning.encrypted_content'],
     };
+    if (rules.reasoning) request.include = ['reasoning.encrypted_content'];
     if (instructions) request.instructions = instructions;
     if (Array.isArray(tools) && tools.length) request.tools = this.formatTools(tools);
     if (rules.reasoning) request.reasoning = { effort: EFFORT[options.effort] || 'medium' };
