@@ -3,26 +3,24 @@
 
 ## Overview
 
-Impulse is an **AI-assisted IDE for Arduino development with a built-in circuit simulator**. It provides an intelligent coding environment with AI assistance, serial monitoring, and seamless Arduino CLI integration.
+Impulse is one chat that builds Arduino projects, with a circuit simulator
+beside it. Two modes: **Build** (the agent writes the sketch, wires the circuit,
+checks it and can upload it) and **Learn** (it explains, with tools that only
+read).
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                           Impulse IDE                               │
-├──────────────┬─────────────────────────────┬───────────────────────┤
-│   Sidebar    │      Code Editor            │    AI Assistant       │
-│              │                             │                       │
-│ • Open File  │  • Syntax highlighting      │ • Natural language    │
-│ • Board      │  • Line numbers             │ • Multi-model         │
-│ • Port       │  • Auto-complete            │ • Tool execution      │
-│ • Verify     │                             │ • Error analysis      │
-│ • Upload     │                             │                       │
-│              ├─────────────────────────────┤                       │
-│ • Serial     │      Output Panel           │                       │
-│              │  • Console                  │                       │
-│              │  • Serial Monitor           │                       │
-│              │  • Problems                 │                       │
-└──────────────┴─────────────────────────────┴───────────────────────┘
+vibe/ (the chat) ──window.impulse──▶ renderer.js (editor, boards, builds, serial, simulator)
+                                        │ preload.js (IPC)
+                                        ▼
+main process: agent and its tools, arduino-cli, serial port, ESP32 emulator, saved chats, account
+                                        │ HTTPS
+                                        ▼
+             the model's vendor (your own key), or Impulse Cloud (credits) ── Supabase
 ```
+
+When a prompt is sent in Build, the parts it names appear on the canvas at once
+(`simulation/prompt-parts.js`, then the agent's `show_parts`); wires, the check and
+the live run come once the agent has finished.
 
 ## Tech Stack
 
@@ -59,28 +57,28 @@ src/
 │           │   ├── impulseProvider.js       # Claude lane through Impulse Cloud (account session)
 │           │   └── impulseOpenAIProvider.js # OpenAI lane through Impulse Cloud (account session)
 │           ├── tools/              # Tool system
-│           │   ├── toolSchema.js   # Tool definitions (agent, plan and debug sets)
+│           │   ├── toolSchema.js   # Tool definitions (Build and Learn sets)
 │           │   └── toolExecutor.js # Tool execution
 │           ├── knowledge/          # Board facts, chip-family and component guides
 │           ├── memory/
 │           │   └── simpleMemory.js # JSON-based memory
 │           ├── prompts/
-│           │   └── systemPrompt.js # Agent, plan and debug prompts
+│           │   └── systemPrompt.js # Build and Learn prompts
 │           └── config/
 │               └── modelPreferences.js
 │
 └── renderer/                       # Electron Renderer (UI)
-    ├── index.html                  # The IDE's HTML
+    ├── index.html                  # The page
     ├── styles.css, design-system.css
-    ├── vibe/                       # Chat mode, the default view (index.js, char-field.js, bench.js, account.js, chats.js…)
-    ├── morph-orb/                  # The IDE's AI chat: the pill composer, thinking orb and answer card
+    ├── vibe/                       # The chat: everything people see (index.js, char-field.js, bench.js, account.js, chats.js…)
+    ├── morph-orb/                  # The thinking orb
     ├── simulation/                 # The simulator (see below)
-    └── renderer.js                 # IDE logic, and the window.impulse bridge chat mode drives it through
+    └── renderer.js                 # The engine, and the window.impulse bridge the chat drives it through
 
 cloud/                              # Impulse Cloud (Hono + Postgres, deployed on Vercel)
-├── src/                            # auth, credits, pricing, gateway, account API, admin API, desktop hand-off, settings
-├── public/                         # /sign-in/, /admin/, /desktop/done/
-├── migrations/                     # App tables (Better Auth creates its own)
+├── src/                            # auth, credits, pricing, gateway, account API, admin API, settings
+├── public/                         # /sign-in/, /admin/
+├── migrations/                     # Every table, with row level security on
 ├── scripts/                        # serve, migrate, seed-demo, fake-anthropic
 └── test/                           # node --test against a scratch Postgres
 ```
@@ -165,15 +163,12 @@ Stored at: `<userData>/memory.json` (`Impulse IDE`, or `arduino-ide-cursor` for 
 
 ### 6. Impulse account (`cloud/account.js`) and saved chats (`chatStore.js`)
 
-`services/cloud/account.js` holds the signed-in Impulse account: sign-in with
-email + password (verified by an emailed 6-digit code) or with Google/GitHub
-through the browser (RFC 8252 loopback + PKCE, `services/cloud/loopback.js`),
-the session token (encrypted with Electron `safeStorage`; the renderer only
-ever sees `status()`), and the account's plan and credits from Impulse Cloud
-(see below). Nobody brings an API key: `ImpulseProvider` sends the agent's
-requests to the cloud's AI gateway with that token, and the gateway adds
-Impulse's own Anthropic key and charges the account's credits. A build
-without a cloud address has no AI (the simulator and the IDE still work).
+`services/cloud/account.js` holds the signed-in Impulse account: Google or
+GitHub through the browser at Supabase Auth (OAuth with PKCE; the one-time code
+comes back to a 127.0.0.1 port, `loopback.js`), the session (encrypted with
+Electron `safeStorage`, refreshed at Supabase before it runs out; the renderer
+only ever sees `status()`), and the plan and credits from Impulse Cloud. With
+your own OpenAI or Anthropic key (`ai/ownKey.js`) none of this is needed.
 
 `services/chatStore.js` keeps chat mode's conversations in `<userData>/chats`:
 an index (title, project folder, times) plus one file per chat with the
@@ -221,9 +216,9 @@ Circuits are saved as `diagram.json` beside the sketch. Opening an example write
 A Hono app (deployed on Vercel with zero configuration from `src/index.js`;
 `npm run dev` locally) on Postgres:
 
-- Accounts with Better Auth (`src/auth.js`): Google, GitHub, email + password
-  with a 6-digit emailed code; sessions double as bearer tokens for the app;
-  roles and suspensions for the admin console.
+- Accounts (`src/auth.js`): Supabase says whose token it is (remembered for a
+  minute); Google and GitHub accounts only; roles and suspensions are ours and
+  are read on every request.
 - Credits (`src/credits.js`): an append-only ledger in millicredits with a
   plan bucket (the monthly allowance, refilled each period) and a bonus bucket
   (welcome, granted and bought credits that never expire); `src/pricing.js`
@@ -235,7 +230,7 @@ A Hono app (deployed on Vercel with zero configuration from `src/index.js`;
   capped), forwarded with Impulse's key, streamed back unchanged and charged
   from the usage in the stream; a stopped stream is charged for what it used.
 - The account API (`/v1/*`), the admin API and console (`/admin/`, with an
-  audit log), the desktop sign-in hand-off (`src/desktop.js`, PKCE) and the
+  audit log), and the
   web pages (`public/`). Business settings (plans, prices, limits, maintenance,
   announcement) live in the database and change from the console.
 
@@ -315,35 +310,29 @@ card unfolds into the real message's box and hands over to it at 700 ms.
 - `sketch:create-example` - Write an example sketch and its `diagram.json` into the sketchbook
 - `dialog:open-diagram` / `dialog:save-diagram` - Import and export circuits
 - `ai:generate-circuit` - Build a circuit for the current sketch
-- `ai:verify-execution` - Judge a simulated run (board, wiring, serial, pins) and propose a fix
 
 ### AI
-- `ai:process-query` - Send query (modes: agent, plan, debug)
+- `ai:process-query` - Send query (modes: build, learn)
 - `ai:set-model` - Choose a model (`impulse:…` needs a signed-in account; Claude and OpenAI lanes are picked by model id)
 - `ai:analyze-error` - Analyze error
 - `ai:get-history` / `ai:set-history` - The agent's conversation, saved with each chat
 
 ### Account and chats
 - `cloud:status` / `cloud:refresh`, `cloud:status` (event) - The signed-in account, its plan and credits
-- `cloud:sign-in-email` / `cloud:sign-up-email` / `cloud:verify-email` / `cloud:resend-code` / `cloud:request-password-reset` / `cloud:reset-password` - Email accounts
 - `cloud:sign-in-provider` / `cloud:cancel-sign-in` - Google or GitHub through the browser
-- `cloud:sign-out` / `cloud:usage` / `cloud:plans` / `cloud:models` / `cloud:request-upgrade` / `cloud:open-admin`
+- `cloud:sign-out` / `cloud:usage` / `cloud:models` / `cloud:ask-credits` / `cloud:open-admin`
 - `chats:list` / `chats:get` / `chats:save` / `chats:rename` / `chats:delete` - Saved chats
 - `sketch:create-project` - A new chat's project folder in the sketchbook's "Impulse Projects"
 
 ## UI Components
 
-### Chat mode (`src/renderer/vibe/`)
+### The chat (`src/renderer/vibe/`)
 
-The default view (the Chat | IDE switch, ⌘E): one conversation with the
-agent (Agent, Plan and Debug), the board chip, a side panel with the simulator,
-the serial monitor and the code (the same live circuit and the same editor
-document as the IDE), saved chats with the project folders they build, and
-the account (sign-in, credits, plans). `vibe/index.js` drives the IDE through
-`window.impulse` (defined at the end of `renderer.js`), so both views always
-show the same state; the IDE's chat panel shows the same conversation.
-`char-field.js` draws the empty state's field of firmware hex (WebGL2, 30 fps)
-and runs only before the first message. Design decisions: `docs/design/chat-mode.md`.
+Everything people see: the conversation, the board chip, the side panel with the
+simulator, the serial monitor and the code, saved chats and the account.
+`vibe/index.js` drives the engine through `window.impulse` (the end of
+`renderer.js`). The engine's own page (`.app-container`) stays in the document,
+always hidden.
 
 ### Sidebar
 - File selection

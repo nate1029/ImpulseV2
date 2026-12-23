@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One chat, two modes: Build and Learn.** The IDE view is gone, and with it source control, the step debugger, upload with a programmer, export and archive.
+- **The simulator opens as soon as you send**, with the board and the parts you named; wires, the check and the live run follow once the agent is done.
+- **Sign-in is Google or GitHub, through Supabase.** No email codes and no passwords.
+- **An account page on the web.** It shows credits and recent use at `/account/`; how the website links to it is in `docs/WEBSITE.md`.
+- **A contact button for more credits**, in the app and on the account page. Messages arrive in the admin console, where the credits are given. The plan cards are gone.
+- **Uploads show arduino-cli's own output and percentage live.**
+- **Starting Impulse twice brings the open window forward** instead of opening a second copy on the same data.
+- **Signed-in sessions last.** The app renews them at Supabase; before, they ended after an hour.
 - **The agent remembers what it did with tools across turns.** Each assistant reply in the conversation history now carries a compact record of that turn's tool calls (tool name, key arguments such as file and line range, and outcome), capped at 1 500 characters and kept for the last six turns. On the next message the model can see which files it read or changed, what compiled or failed, and what it searched for — without re-reading those files.
 
 ### Fixed

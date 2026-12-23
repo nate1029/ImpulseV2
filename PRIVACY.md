@@ -13,9 +13,9 @@ Impulse IDE runs on your computer. It has no analytics and no telemetry. This pa
 
 You need an account only to use the AI through Impulse Cloud; the simulator and the IDE work without one. The account exists so that nobody has to bring an API key: Impulse pays the model's vendor (OpenAI or Anthropic, depending on the model you pick) for your requests and counts them in credits.
 
-Impulse Cloud stores: your name, email address and, for Google or GitHub sign-in, the profile picture URL they provide; for email accounts, a salted hash of your password; your sessions (when they were created and last used, the app version, the address they came from); your plan and credit ledger; and one record per AI request with its model, token counts, cost, status and time. **It never stores your prompts, your code, your circuits or the AI's answers**: they pass through the gateway to the model's vendor and are not written down.
+Impulse Cloud stores: your name, email address and the profile picture URL Google or GitHub provides; your sessions (when they were created and last used, the app and the address they came from); your plan and credit ledger; and one record per AI request with its model, token counts, cost, status and time. **It never stores your prompts, your code, your circuits or the AI's answers**: they pass through the gateway to the model's vendor and are not written down.
 
-Codes for sign-up and password reset are emailed through Resend. Impulse's admins can see the account details above, credits and request counts; they cannot see what you asked.
+You sign in with Google or GitHub; Impulse never sees a password. Accounts are kept in Supabase, which hosts Impulse's sign-in and database. Impulse's admins can see the account details above, credits and request counts; they cannot see what you asked.
 
 ## Learning from fixes (on by default, one switch to turn off)
 
@@ -30,7 +30,7 @@ Turn it off in the account menu (**Sharing fixes: off**): fixes then stay on thi
 | What | Sent to | When |
 |---|---|---|
 | Your prompt, the open sketch and the context you include (board facts, wiring, compiler or serial output) | Impulse Cloud, which forwards it to the vendor of the model you picked (OpenAI or Anthropic) under Impulse's own key, with an opaque per-account id (never your email) and with storage at the vendor turned off | Only when you use the AI with an Impulse account. That vendor's commercial terms apply to the data. |
-| Sign-in and account requests (email, password, codes, the session token) | Impulse Cloud over HTTPS; Google or GitHub sign-in happens in your browser on their pages | When you sign in, and when the app refreshes your credits |
+| Sign-in and account requests (a one-time code, the session token) | Supabase and Impulse Cloud over HTTPS; Google or GitHub sign-in happens in your browser on their pages | When you sign in, and when the app refreshes your credits |
 | Update check (app version) | GitHub Releases (`Meet-1010/Impulse-IDE-v2`) | At launch and every few hours, in installed builds |
 | Download of arduino-cli, the ESP32 emulator | GitHub (`arduino/arduino-cli` releases), Espressif's releases, checked against checksums built into the app | Only if you choose to set them up and they aren't installed |
 | Board, core and library indexes and downloads | Arduino's servers and any board URLs you added, through arduino-cli | When you install boards or libraries, or compile with a library that isn't installed yet |
