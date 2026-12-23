@@ -4,8 +4,7 @@ The server behind Impulse's accounts and credits: sign-in
 (Google or GitHub, through Supabase Auth), the credit ledger and plans, the AI
 gateway that pays for every user's requests from Impulse's own keys, and the
 admin console. One [Hono](https://hono.dev) app (`src/app.js`) on Postgres, deployed
-on Vercel with zero configuration from `src/index.js`; `public/` is served as
-static files.
+as a container on Render; `public/` is served as static files.
 
 | Path | What |
 |---|---|
@@ -62,7 +61,7 @@ announcement; "This server" lists what is configured) and the **Audit log**.
 To reach it:
 
 1. Add your address to `ADMIN_EMAILS` (comma-separated) in the server's
-   environment (Vercel › Settings › Environment Variables for production; the
+   environment (Render › the service › Environment for production; the
    `.env` file for a local server) and restart or redeploy.
 2. Open `<cloud URL>/sign-in/?next=/admin/` and sign in with that address:
    Google or GitHub.

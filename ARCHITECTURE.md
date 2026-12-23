@@ -75,7 +75,7 @@ src/
     ├── simulation/                 # The simulator (see below)
     └── renderer.js                 # The engine, and the window.impulse bridge the chat drives it through
 
-cloud/                              # Impulse Cloud (Hono + Postgres, deployed on Vercel)
+cloud/                              # Impulse Cloud (Hono + Postgres, a container on Render)
 ├── src/                            # auth, credits, pricing, gateway, account API, admin API, settings
 ├── public/                         # /sign-in/, /admin/
 ├── migrations/                     # Every table, with row level security on
@@ -213,7 +213,7 @@ Circuits are saved as `diagram.json` beside the sketch. Opening an example write
 
 ## Impulse Cloud (`cloud/`)
 
-A Hono app (deployed on Vercel with zero configuration from `src/index.js`;
+A Hono app (a container on Render, from `cloud/Dockerfile`;
 `npm run dev` locally) on Postgres:
 
 - Accounts (`src/auth.js`): Supabase says whose token it is (remembered for a

@@ -1,6 +1,6 @@
 # Impulse
 
-**[impulse-ide.vercel.app](https://impulse-ide.vercel.app)** · [Releases](https://github.com/Meet-1010/Impulse-IDE-v2/releases) · [Changelog](CHANGELOG.md)
+**[impulse-ide.vercel.app](https://impulse-ide.vercel.app)** · [Releases](https://github.com/Meet-1010/Impulse-IDE-v2/releases) · [Changelog](CHANGELOG.md) · [Project record](docs/PROJECT.md)
 
 An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the board should do: Impulse writes the sketch, wires the circuit, runs it in the simulator, checks it against hardware tests, and uploads it to the board. One chat, with the simulator beside it.
 
@@ -92,6 +92,6 @@ src/renderer/    the engine behind the chat (editor, boards, builds, serial, des
 src/renderer/vibe/         the chat: everything people see
 src/renderer/simulation/   AVR, RP2040 and ESP32 runners, boards, circuit engine, parts and devices, canvas, examples, headless runner (see ARCHITECTURE.md)
 src/cli/         impulse-test, the command-line hardware test runner (bin/impulse-test.mjs)
-cloud/           Impulse Cloud: accounts, credits, the AI gateway, the admin console (Hono + Postgres; a container for Cloud Run, or Vercel)
+cloud/           Impulse Cloud: accounts, credits, the AI gateway, the admin console (Hono + Postgres; a container on Render)
 scripts/smoke.mjs, scripts/e2e.mjs   smoke and end-to-end tests of the built app
 ```
