@@ -14,7 +14,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) for macOS
    ```bash
    git commit -am "Release vX.Y.Z"
    git tag vX.Y.Z
-   git push v2 dev/meetchauhan:main vX.Y.Z
+   git push origin main vX.Y.Z
    ```
    The workflow refuses a tag that doesn't match `package.json`.
 

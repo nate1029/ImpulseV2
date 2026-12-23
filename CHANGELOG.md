@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-beta.3] - 2026-12-24
+
 ### Changed
 
 - **One chat, two modes: Build and Learn.** The IDE view is gone, and with it source control, the step debugger, upload with a programmer, export and archive.
@@ -240,6 +242,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Impulse IDE release: compile, upload, serial monitor, AI assistant, error memory, modern UI.
 
-[Unreleased]: https://github.com/Meet-1010/Impulse-IDE-v2/compare/v2.0.0-beta.1...HEAD
+[Unreleased]: https://github.com/nate1029/ImpulseV2/compare/v2.0.0-beta.3...HEAD
+[2.0.0-beta.3]: https://github.com/nate1029/ImpulseV2/releases/tag/v2.0.0-beta.3
 [2.0.0-beta.1]: https://github.com/Meet-1010/Impulse-IDE-v2/releases/tag/v2.0.0-beta.1
 [1.0.0]: https://github.com/nate1029/Impulse/releases/tag/v1.0.0

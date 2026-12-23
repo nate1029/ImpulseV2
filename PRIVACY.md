@@ -31,7 +31,7 @@ Turn it off in the account menu (**Sharing fixes: off**): fixes then stay on thi
 |---|---|---|
 | Your prompt, the open sketch and the context you include (board facts, wiring, compiler or serial output) | Impulse Cloud, which forwards it to the vendor of the model you picked (OpenAI or Anthropic) under Impulse's own key, with an opaque per-account id (never your email) and with storage at the vendor turned off | Only when you use the AI with an Impulse account. That vendor's commercial terms apply to the data. |
 | Sign-in and account requests (a one-time code, the session token) | Supabase and Impulse Cloud over HTTPS; Google or GitHub sign-in happens in your browser on their pages | When you sign in, and when the app refreshes your credits |
-| Update check (app version) | GitHub Releases (`Meet-1010/Impulse-IDE-v2`) | At launch and every few hours, in installed builds |
+| Update check (app version) | GitHub Releases (`nate1029/ImpulseV2`) | At launch and every few hours, in installed builds |
 | Download of arduino-cli, the ESP32 emulator | GitHub (`arduino/arduino-cli` releases), Espressif's releases, checked against checksums built into the app | Only if you choose to set them up and they aren't installed |
 | Board, core and library indexes and downloads | Arduino's servers and any board URLs you added, through arduino-cli | When you install boards or libraries, or compile with a library that isn't installed yet |
 | A documentation page's address (nothing else: no code, no prompt) | The board maker's own site, from a fixed list (Arduino, Espressif, Seeed, Adafruit, PJRC, Raspberry Pi, M5Stack, Waveshare, DFRobot, Heltec, GitHub) | When the AI needs a hardware fact it is not sure of; pages are cached on your computer for a week |
