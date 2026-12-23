@@ -116,7 +116,7 @@ export async function startFakeSupabase() {
     }
     const adminMatch = req.url?.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
     if (adminMatch) {
-      if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ identities: [{ provider: 'email' }] })); return; }
+      if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ identities: [{ provider: 'google' }] })); return; }
       if (req.method === 'PUT') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; }
     }
     if (req.url === '/auth/v1/logout' && req.method === 'POST') { res.writeHead(204); res.end(); return; }
@@ -126,12 +126,13 @@ export async function startFakeSupabase() {
   const url = `http://127.0.0.1:${server.address().port}`;
   return {
     url, users,
-    addUser({ id, email, name = 'Test User', emailVerified = true }) {
+    addUser({ id, email, name = 'Test User', emailVerified = true, providers = ['google'] }) {
       const token = `test-token-${id}`;
       users.set(token, {
         id, email,
         email_confirmed_at: emailVerified ? new Date().toISOString() : null,
         user_metadata: { name },
+        app_metadata: { provider: providers[0], providers },
         created_at: new Date().toISOString(),
       });
       return token;

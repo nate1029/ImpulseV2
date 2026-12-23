@@ -8,7 +8,7 @@
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/impulse.css">
   <link rel="stylesheet" href="/sign-in/sign-in.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" integrity="sha384-rwykjmWNwVxboyFmvK9OXN0wj9hnMHA2aAHtits54DuACyCq0M2PrSNxhRb+hvXT" crossorigin="anonymous"></script>
   <script src="/sign-in/sign-in.js" defer></script>
 </head>
 <body>
@@ -24,12 +24,7 @@
         <path class="wave" d="M0 30H178L186 30L192 8L198 38L203 26L208 30H400" />
       </svg>
 
-      <div id="desktopNote" class="auth-desktop" hidden>
-        <span class="led green"></span>
-        <span>Signing in to <strong>Impulse</strong> on this computer</span>
-      </div>
-
-      <!-- Choose: optional providers + passwordless email code -->
+      <!-- Choose: Google or GitHub -->
       <div class="step" data-step="choose">
         <h1>Sign in to Impulse</h1>
         <p class="sub" id="chooseSub">Describe it. Impulse writes the code, wires the circuit and runs it.</p>
@@ -43,45 +38,18 @@
             Continue with GitHub
           </button>
         </div>
-        <div class="or" id="orRule"><span>or</span></div>
-        <form id="emailForm" class="form" novalidate>
-          <label class="field"><span>Email</span><input class="input" name="email" type="email" autocomplete="email" required></label>
-          <button class="btn primary block" type="submit">Send code</button>
-        </form>
-        <!-- Dev-only shortcut; backend gates it behind TEST_LOGIN=1 + non-production. -->
-        <button type="button" class="btn ghost block" id="testBtn" hidden>Test</button>
       </div>
 
-      <!-- Email code -->
-      <div class="step" data-step="verify" hidden>
-        <h1>Check your email</h1>
-        <p class="sub">We sent a 6-digit code to <strong id="verifyEmail"></strong>.</p>
-        <form id="verifyForm" class="form" novalidate>
-          <label class="field"><span>Code</span><input class="input code" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
-          <button class="btn primary block" type="submit">Sign in</button>
-        </form>
-        <p class="links"><a href="#" id="resend">Send a new code</a><a href="#" data-go="choose">Use another email</a></p>
-      </div>
-
-      <!-- Working / signed in -->
+      <!-- Working -->
       <div class="step" data-step="busy" hidden>
         <div class="busy"><span class="led amber pulse"></span><span id="busyText">Signing you in…</span></div>
       </div>
 
-      <div class="step" data-step="signed-in" hidden>
-        <h1>You're signed in</h1>
-        <p class="sub">Signed in as <strong id="whoEmail"></strong>.</p>
-        <div class="stack">
-          <a class="btn primary block" id="adminLink" href="/admin/" hidden>Open the admin console</a>
-          <a class="btn block" id="getApp" href="#">Get Impulse for your computer</a>
-          <button type="button" class="btn ghost block" id="signOut">Sign out</button>
-        </div>
-      </div>
 
       <p class="notice error" id="error" role="alert" hidden></p>
     </section>
 
-    <footer class="auth-foot">How Impulse handles your data: <a href="https://github.com/Meet-1010/Impulse-IDE-v2/blob/main/PRIVACY.md" target="_blank" rel="noopener">privacy policy</a></footer>
+    <footer class="auth-foot">How Impulse handles your data: <a href="/privacy/">privacy policy</a></footer>
   </main>
 </body>
 </html>

@@ -181,11 +181,13 @@ export function createAccountApi({ pool, auth, settings, config }) {
         return fail(400, 'invalid_request', 'Send { plan }.');
       }
       const plan = body?.plan;
-      if (!['pro', 'max'].includes(plan)) return fail(400, 'invalid_plan', 'Choose Pro or Max.');
+      // 'credits' is a message asking for more credits, not a plan.
+      if (!['credits', 'pro', 'max'].includes(plan)) return fail(400, 'invalid_plan', 'Ask for credits, Pro or Max.');
       const note = typeof body?.note === 'string' ? body.note.slice(0, 500) : null;
       const { rows } = await pool.query(
         `insert into upgrade_request (user_id, plan, note) values ($1, $2, $3)
-         on conflict (user_id) where status = 'open' do update set plan = excluded.plan, note = excluded.note
+         on conflict (user_id) where status = 'open' do update set plan = excluded.plan,
+           note = left(concat_ws(E'\\n', upgrade_request.note, excluded.note), 2000)
          returning id, plan, created_at`,
         [who.user.id, plan, note],
       );

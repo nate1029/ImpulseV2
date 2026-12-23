@@ -83,7 +83,7 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
 
   app.get('/', (c) => c.redirect(config.websiteURL, 302));
   // Folder pages without the trailing slash (/admin → /admin/).
-  for (const page of ['admin', 'sign-in', 'desktop/done']) app.get(`/${page}`, (c) => c.redirect(`/${page}/`, 301));
+  for (const page of ['account', 'admin', 'privacy', 'sign-in']) app.get(`/${page}`, (c) => c.redirect(`/${page}/`, 301));
 
   if (staticFiles) app.use('*', staticFiles);
 

@@ -69,6 +69,23 @@ describe('admin API', () => {
     assert.equal(me.credits.planCredits, 1500);
   });
 
+  test('asking for more credits: messages add up, the admin gives an amount, once', async () => {
+    const ask = (note) => t.json('/v1/upgrade-request', { plan: 'credits', note }, { headers: t.bearer(member.token) });
+    assert.equal((await ask('school project')).status, 200);
+    assert.equal((await ask('300 would do')).status, 200);
+    const [req] = (await (await t.request('/admin/api/requests', { headers: t.bearer(owner.token) })).json()).requests;
+    assert.equal(req.plan, 'credits');
+    assert.equal(req.note, 'school project\n300 would do');
+    const before = (await (await t.request('/v1/me', { headers: t.bearer(member.token) })).json()).credits;
+    const decide = (body) => t.json(`/admin/api/requests/${req.id}`, body, { headers: write(owner.token) });
+    assert.equal((await decide({ action: 'approve' })).status, 400);
+    const both = await Promise.all([decide({ action: 'approve', credits: 300 }), decide({ action: 'approve', credits: 300 })]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 404]);
+    const after = (await (await t.request('/v1/me', { headers: t.bearer(member.token) })).json()).credits;
+    assert.equal(after.bonusCredits, before.bonusCredits + 300);
+    assert.equal(after.plan, before.plan);
+  });
+
   test('suspending signs the user out everywhere and blocks AI', async () => {
     const res = await t.json(`/admin/api/users/${member.user.id}/suspend`, { reason: 'abuse' }, { headers: write(owner.token) });
     assert.equal(res.status, 200);

@@ -1,8 +1,22 @@
+import { createHash } from 'node:crypto';
 import { getAccount } from './credits.js';
+
+/** How long Supabase's answer for a token stands. An agent turn is many requests; asking each time doubles their wait. */
+const TOKEN_TTL_MS = 60_000;
+const MAX_TOKENS = 5000;
+/**
+ * The only ways in, whatever the Supabase dashboard has switched on. An address
+ * decides who is an admin and gets welcome credits, so it has to come from
+ * someone who checked it: with email sign-up left on, anyone could claim one.
+ */
+const PROVIDERS = ['google', 'github'];
 
 export function createAuth({ config, pool, settings, background = (p) => { p.catch(() => {}); } }) {
   const { url: supabaseUrl, serviceRoleKey } = config.supabase;
   const isAdmin = (email) => Boolean(email) && config.adminEmails.includes(String(email).toLowerCase());
+
+  // Token hash → { id, until }. Only the identity is kept: role and suspension are read from the database every time.
+  const known = new Map();
 
   async function getUser(accessToken) {
     const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
@@ -10,7 +24,8 @@ export function createAuth({ config, pool, settings, background = (p) => { p.cat
     });
     if (!res.ok) return null;
     const data = await res.json();
-    return data?.id ? data : null;
+    const providers = data?.app_metadata?.providers || [];
+    return data?.id && providers.length && providers.every((p) => PROVIDERS.includes(p)) ? data : null;
   }
 
   async function upsertUser(supaUser) {
@@ -58,9 +73,18 @@ export function createAuth({ config, pool, settings, background = (p) => { p.cat
         if (!authHeader) return null;
         const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
         if (!token) return null;
+        const key = createHash('sha256').update(token).digest('base64');
+        const seen = known.get(key);
+        if (seen && seen.until > Date.now()) {
+          const { rows } = await pool.query('select * from "user" where id = $1', [seen.id]);
+          if (rows[0]) return { user: rows[0], session: null };
+        }
         const supaUser = await getUser(token);
-        if (!supaUser) return null;
+        if (!supaUser) { known.delete(key); return null; }
         const user = await upsertUser(supaUser);
+        // ponytail: drops everything when full; an LRU if 5000 people are ever online in one minute.
+        if (known.size >= MAX_TOKENS) known.clear();
+        known.set(key, { id: user.id, until: Date.now() + TOKEN_TTL_MS });
         return { user, session: null };
       },
     },
@@ -74,6 +98,7 @@ export function createAuth({ config, pool, settings, background = (p) => { p.cat
         return (data.identities || []).map((i) => i.provider);
       },
       async signOutUser(userId) {
+        for (const [key, seen] of known) if (seen.id === String(userId)) known.delete(key);
         const { rowCount } = await pool.query(`delete from auth.sessions where user_id = $1::uuid`, [userId]);
         return rowCount;
       },

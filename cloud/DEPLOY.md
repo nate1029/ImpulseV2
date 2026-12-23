@@ -8,12 +8,12 @@ What you end up with:
 
 ```
 Impulse desktop app ──https──▶ Impulse Cloud on Cloud Run (Oregon, us-west1)
-                                 ├─▶ Postgres on Neon (AWS Oregon, us-west-2)
-                                 ├─▶ OpenAI API (Impulse's key)
-                                 └─▶ Resend (sign-up codes, once you own a domain)
+                                 ├─▶ Supabase: accounts and Postgres (Oregon, us-west-2)
+                                 └─▶ OpenAI API (Impulse's key)
 ```
 
-**Live deployment (2026-10-19).** Already done by Claude with the owner's
+**Live deployment (2026-10-19), from before Supabase.** It still runs the old
+sign-in on Neon: it needs the settings from SUPABASE.md and a new deploy. Done by Claude with the owner's
 go-ahead: project `impulse-cloud-prod` on billing account "My Billing Account
 1", Cloud Run service `impulse-cloud` at
 https://impulse-cloud-1008821972739.us-west1.run.app, runtime account
@@ -22,12 +22,10 @@ https://impulse-cloud-1008821972739.us-west1.run.app, runtime account
 Oregon, secrets `impulse-database-url`, `impulse-auth-secret`,
 `impulse-openai-key`, the image and source cleanup rules from "Running it",
 a ₹100 budget with alerts at ₹1, ₹50 and ₹100, and a daily AI spend cap of $2
-(admin console → Settings). **Still to do: step 8 (sign-in), which needs the
-owner signed in to GitHub as Meet-1010 and to Google as the project's owner**;
-`cloud/scripts/set-signin.sh` then does the rest in one command.
+(admin console → Settings). **Still to do: Supabase (step 3) and steps 5 and 6 again.**
 
-**Who does what.** The account steps (Google billing, OAuth apps, OpenAI key,
-Resend domain) need you in a browser. Every command step can be run by Claude
+**Who does what.** The account steps (Google billing, OAuth apps, Supabase, OpenAI
+key) need you in a browser. Every command step can be run by Claude
 in this repository once `gcloud` is signed in, if you prefer: say which.
 
 **Why Oregon, and why it stays free.** The owner wants Impulse Cloud free to
@@ -35,14 +33,14 @@ run at launch. Cloud Run, Cloud Build, Artifact Registry and Secret Manager
 have the same free allowance in every region, but two allowances apply only
 in the US: Cloud Storage (where `--source` deploys upload the code) is free
 only in us-east1, us-west1 and us-central1, and Cloud Run's free outbound data
-counts only from North America. Neon has a region in Oregon (AWS us-west-2)
+counts only from North America. Supabase has a region in Oregon (AWS us-west-2)
 within a few milliseconds of Cloud Run's us-west1, which matters because each
 AI request makes several database queries. Users in India are farther away
 (about 250 ms per round trip instead of 70 ms to Singapore), but OpenAI itself
 runs in the US, so an AI answer from Singapore would cross the Pacific anyway:
 for the requests that matter the two regions are about equally fast, and only
 Oregon is free. If Impulse later outgrows the free tier, Singapore
-(`asia-southeast1`) beside Neon's AWS Singapore region is the better home for
+(`asia-southeast1`) beside Supabase's Singapore region is the better home for
 non-AI traffic.
 
 ---
@@ -52,10 +50,9 @@ non-AI traffic.
 - A Google account (yours is already signed in to `gcloud` on this Mac).
 - A UPI app linked to an Indian bank account, and about ₹1,000 for the
   billing prepayment (it becomes credit for future charges).
-- Your Neon account (already used for development).
+- A Supabase account.
 - An OpenAI account with billing set up.
 - A GitHub account.
-- Optional now, needed for email sign-up later: a domain name.
 
 What this Mac already has: the Google Cloud CLI (`gcloud`; if a computer lacks
 it: `brew install --cask gcloud-cli`), Node 22, and this repository.
@@ -133,20 +130,10 @@ one can only read the secrets granted to it below:
 gcloud iam service-accounts create impulse-cloud --display-name="Impulse Cloud runtime"
 ```
 
-## 3. The database on Neon
+## 3. Accounts and the database
 
-1. <https://console.neon.tech> → **New project**.
-   - Name `impulse-cloud`, Postgres 17, region **AWS US West 2 (Oregon)**.
-     The region cannot be changed later.
-2. On the project dashboard, **Connect** → turn **Connection pooling** on →
-   copy the connection string. It looks like
-   `postgresql://…@ep-…-pooler.c-4.us-west-2.aws.neon.tech/impulse?sslmode=require…`
-   (the `-pooler` part matters: Cloud Run opens many short connections).
-   Change `sslmode=require` to `sslmode=verify-full` and drop
-   `channel_binding=require`: the Postgres driver treats `require` as
-   `verify-full` today and warns that its next major version will not.
-3. Leave it on the clipboard for the next step. Nothing to run here: the
-   server creates its tables the first time it starts.
+Follow [SUPABASE.md](SUPABASE.md), sections 1 to 5, with `$SERVICE_URL` as
+`<cloud>`. Pick Supabase's `us-west-2` (Oregon) region.
 
 ## 4. OpenAI: a production key with a hard monthly cap
 
@@ -177,10 +164,10 @@ Values go from the clipboard straight into Secret Manager, so they never land
 in your shell history. Copy each value, then run its line:
 
 ```bash
-# Neon connection string from step 3 (copy it first):
+# Supabase's transaction pooler string (copy it first):
 pbpaste | gcloud secrets create impulse-database-url --data-file=-
-# A fresh random sign-in secret (no copying needed):
-openssl rand -base64 32 | tr -d '\n' | gcloud secrets create impulse-auth-secret --data-file=-
+# Supabase's secret key, "service_role" (copy it first):
+pbpaste | gcloud secrets create impulse-supabase-key --data-file=-
 # The OpenAI key from step 4 (copy it first):
 pbpaste | gcloud secrets create impulse-openai-key --data-file=-
 ```
@@ -188,14 +175,14 @@ pbpaste | gcloud secrets create impulse-openai-key --data-file=-
 Let the server's account read them:
 
 ```bash
-for s in impulse-database-url impulse-auth-secret impulse-openai-key; do
+for s in impulse-database-url impulse-supabase-key impulse-openai-key; do
   gcloud secrets add-iam-policy-binding $s \
     --member=serviceAccount:$RUNTIME_SA --role=roles/secretmanager.secretAccessor
 done
 ```
 
-Secret Manager's free tier covers six active secret versions; Impulse uses at
-most six (these three, two OAuth secrets, one Resend key). Changing a secret
+Secret Manager's free tier covers six active secret versions; Impulse uses
+these three. Changing a secret
 adds a version: disable the old one in the console afterwards.
 
 ## 6. First deploy
@@ -210,8 +197,8 @@ gcloud run deploy impulse-cloud \
   --allow-unauthenticated \
   --min-instances 0 --max-instances 2 \
   --cpu 1 --memory 512Mi --concurrency 80 --timeout 900 \
-  --set-env-vars "IMPULSE_CLOUD_URL=$SERVICE_URL,ADMIN_EMAILS=YOUR_EMAIL,IMPULSE_WEBSITE_URL=https://impulse-ide.vercel.app" \
-  --set-secrets "DATABASE_URL=impulse-database-url:latest,BETTER_AUTH_SECRET=impulse-auth-secret:latest,OPENAI_API_KEY=impulse-openai-key:latest"
+  --set-env-vars "SUPABASE_URL=https://REF.supabase.co,SUPABASE_ANON_KEY=PUBLIC_KEY,IMPULSE_CLOUD_URL=$SERVICE_URL,ADMIN_EMAILS=YOUR_EMAIL,IMPULSE_WEBSITE_URL=https://impulse-ide.vercel.app" \
+  --set-secrets "DATABASE_URL=impulse-database-url:latest,SUPABASE_SERVICE_ROLE_KEY=impulse-supabase-key:latest,OPENAI_API_KEY=impulse-openai-key:latest"
 ```
 
 - Replace `YOUR_EMAIL` with the Google address you will sign in with; that
@@ -233,93 +220,22 @@ it does not, set the variable to the printed URL and run:
 
 ```bash
 curl -s $SERVICE_URL/health          # {"ok":true}
-curl -s $SERVICE_URL/v1/config       # the sign-in methods this server offers
+curl -s $SERVICE_URL/v1/config       # "supabase": {"url": …}
 gcloud run services logs read impulse-cloud --region $REGION --limit 30
 ```
 
 The log should show the database tables being created and
 `Impulse Cloud on https://… (listening on 0.0.0.0:8080)`.
 
-At this point `/v1/config` lists no sign-in method at all: in production,
-email sign-up stays off until a mail service is set up (step 9), and Google
-and GitHub come next. Nobody, you included, can sign in before step 8.
+## 8. Sign in
 
-## 8. Sign-in with Google and GitHub
+Open `$SERVICE_URL/sign-in/?next=/admin/` and sign in with an address from
+`ADMIN_EMAILS`. Look at **Settings** before anyone else signs in: the daily
+budget (spend cap for the whole service), the welcome bonus (200 credits by
+default, worth up to $2 of AI per new account), the request rate, and the
+**Routing** table (which model does which kind of work).
 
-**Google**
-
-1. <https://console.cloud.google.com/auth/overview> (Google Auth Platform) in
-   the Impulse Cloud project → **Get started**: app name `Impulse`, your support
-   email, audience **External**, contact email → **Create**.
-2. **Clients** → **Create client** → type **Web application**, name
-   `Impulse Cloud` → **Authorized redirect URIs** → add exactly
-   `https://impulse-cloud-1008821972739.us-west1.run.app/api/auth/callback/google`
-   (print it with `echo $SERVICE_URL/api/auth/callback/google`) → **Create**.
-   Copy the **Client ID** and the **Client secret**.
-3. **Audience** → **Publish app**. Until it is published, only test users you
-   list can sign in. Impulse asks only for name, email and profile picture,
-   which need no Google review; adding a logo to the consent screen triggers a
-   short brand check (usually minutes).
-
-**GitHub**
-
-1. <https://github.com/settings/developers> → **OAuth Apps** → **New OAuth App**.
-   - Application name `Impulse`; Homepage URL `https://impulse-ide.vercel.app`.
-   - Authorization callback URL: `echo $SERVICE_URL/api/auth/callback/github`.
-2. **Register application** → **Generate a new client secret**. Copy the
-   **Client ID** and the secret.
-
-**Give them to the server.** The quick way: copy the client secret, then run
-`cloud/scripts/set-signin.sh github <client-id>` (or `google <client-id>`). It
-stores the secret from the clipboard, lets the server read it, sets the client
-ID and prints the sign-in methods the server now offers. By hand (copy each
-secret right before its line):
-
-```bash
-pbpaste | gcloud secrets create impulse-google-secret --data-file=-   # Google client secret
-pbpaste | gcloud secrets create impulse-github-secret --data-file=-   # GitHub client secret
-for s in impulse-google-secret impulse-github-secret; do
-  gcloud secrets add-iam-policy-binding $s \
-    --member=serviceAccount:$RUNTIME_SA --role=roles/secretmanager.secretAccessor
-done
-gcloud run services update impulse-cloud --region $REGION \
-  --update-env-vars "GOOGLE_CLIENT_ID=PASTE_GOOGLE_CLIENT_ID,GITHUB_CLIENT_ID=PASTE_GITHUB_CLIENT_ID" \
-  --update-secrets "GOOGLE_CLIENT_SECRET=impulse-google-secret:latest,GITHUB_CLIENT_SECRET=impulse-github-secret:latest"
-```
-
-`services update` starts a new revision with the same image; no rebuild.
-
-**Try it in a browser**: open `$SERVICE_URL/sign-in/`, sign in with Google,
-then open `$SERVICE_URL/admin/`. Your account is the admin because its address
-is in `ADMIN_EMAILS`. In the admin console, look at **Settings** before anyone
-else signs in: the daily budget (spend cap for the whole service), the welcome
-bonus (200 credits by default, worth up to $2 of AI per new account), the
-request rate, and the **Routing** table (which model does which kind of work).
-
-## 9. Email codes with Resend (when you own a domain)
-
-Email sign-up sends a 6-digit code, which needs a mail service with a verified
-sending domain. Resend's shared test sender only delivers to your own address.
-
-1. Buy a domain at any registrar (a `.in` or `.com`).
-2. <https://resend.com> → **Domains** → **Add domain** → add the DNS records it
-   shows at your registrar → wait for **Verified**.
-3. **API Keys** → **Create API key** (sending access) → copy it.
-4. Store it and switch email sign-up on:
-
-```bash
-pbpaste | gcloud secrets create impulse-resend-key --data-file=-
-gcloud secrets add-iam-policy-binding impulse-resend-key \
-  --member=serviceAccount:$RUNTIME_SA --role=roles/secretmanager.secretAccessor
-gcloud run services update impulse-cloud --region $REGION \
-  --update-env-vars "EMAIL_FROM=Impulse <hello@YOUR-DOMAIN>" \
-  --update-secrets "RESEND_API_KEY=impulse-resend-key:latest"
-```
-
-Resend's free plan sends 100 emails a day and 3,000 a month; enough for
-sign-up codes at launch. `/v1/config` now shows `email: true`.
-
-## 10. Point the desktop app at the server and release
+## 9. Point the desktop app at the server and release
 
 This part is code, so Claude can do it once you share the service URL:
 
@@ -367,9 +283,9 @@ gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy \
 ```
 
 **Cold starts**: with `--min-instances 0` the server sleeps when idle and the
-first request after a quiet spell waits a few seconds, and Neon's free compute
+first request after a quiet spell waits a few seconds, and the database's free compute
 also sleeps after 5 minutes idle. When users notice, set
-`--min-instances 1` (billed while idle at a lower rate) and consider Neon's
+`--min-instances 1` (billed while idle at a lower rate) and consider Supabase's
 paid plan.
 
 **What costs money** (check Billing → Reports now and then):
@@ -381,8 +297,7 @@ paid plan.
 | Cloud Storage | 5 GB in us-west1 (uploaded sources) | inside; sources expire after 7 days |
 | Artifact Registry | 0.5 GB | inside, with the cleanup policy |
 | Secret Manager | 6 active secret versions, 10,000 reads | inside |
-| Neon | free plan: 0.5 GB storage, limited compute hours (Impulse uses the smallest compute) | inside |
-| Resend | 100 emails a day | inside |
+| Supabase | free plan: 0.5 GB database, 50,000 monthly users; a project unused for a week is paused | inside |
 | OpenAI | none | the real cost, capped by the server's daily budget ($2 at first) and OpenAI's hard limit |
 
 ## A custom domain (later)
@@ -402,7 +317,7 @@ before the first public release if you can.
 | Deploy fails with `PERMISSION_DENIED` mentioning `run.builder` | The role from step 2 has not applied yet (wait two minutes) or was not granted. |
 | Deploy fails: secret … permission denied | Step 5's `add-iam-policy-binding` was skipped for that secret. |
 | `/health` fails, logs say `Set DATABASE_URL…` | A secret is empty or misnamed: `gcloud secrets versions access latest --secret impulse-database-url \| head -c 30`. |
-| Logs show database connection errors | The Neon string must be the **pooled** one with `sslmode=verify-full` (or `require`). |
+| Logs show database connection errors | `DATABASE_URL` must be Supabase's **transaction pooler** string (port 6543). |
 | Google says `redirect_uri_mismatch` | The redirect URI in step 8 must match `$SERVICE_URL/api/auth/callback/google` exactly, `https` included. |
 | Only some Google accounts can sign in | The OAuth app is still in Testing: Audience → Publish app. |
 | The app says Impulse AI is unavailable | `OPENAI_API_KEY` is missing or revoked, or the OpenAI hard limit was reached: admin console → Settings → This server, and the OpenAI project's usage page. |

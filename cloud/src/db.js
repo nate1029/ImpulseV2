@@ -3,9 +3,21 @@ import pg from 'pg';
 // int8 columns (credits, costs, ids) fit easily in a double; read them as numbers.
 pg.types.setTypeParser(20, (value) => Number(value));
 
+/**
+ * TLS for every database that is not on this machine: pg connects in plain
+ * text unless told otherwise. `sslmode` in the address wins over this.
+ * ponytail: encrypted but the certificate is not checked, because Supabase
+ * signs with its own CA; ship that CA file here to check it too.
+ * @param {string} connectionString
+ */
+export function sslFor(connectionString) {
+  const { hostname } = new URL(connectionString);
+  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? false : { rejectUnauthorized: false };
+}
+
 /** @param {string} connectionString */
 export function createPool(connectionString, { max = 5 } = {}) {
-  return new pg.Pool({ connectionString, max, idleTimeoutMillis: 10_000 });
+  return new pg.Pool({ connectionString, ssl: sslFor(connectionString), max, idleTimeoutMillis: 10_000 });
 }
 
 /**

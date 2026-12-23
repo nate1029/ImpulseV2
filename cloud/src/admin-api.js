@@ -270,9 +270,6 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
         server: {
           openai: !!config.openai?.apiKey,
           anthropic: !!config.anthropic.apiKey,
-          google: true,
-          github: true,
-          email: 'supabase',
           baseURL: config.baseURL,
         },
       });
@@ -319,15 +316,29 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
       const { rows } = await pool.query(`select * from upgrade_request where id = $1 and status = 'open'`, [Number(requestId)]);
       const req = rows[0];
       if (!req) return fail(404, 'No open request with that id.');
-      if (b.action === 'approve') {
-        const s = await settings.get();
-        await setPlan(pool, req.user_id, req.plan, s, { actorId: who.admin.id, note: 'Upgrade request approved' });
-      }
-      await pool.query(
-        `update upgrade_request set status = $2, handled_by = $3, handled_at = now() where id = $1`,
-        [req.id, b.action === 'approve' ? 'approved' : 'declined', who.admin.id],
+      const approve = b.action === 'approve';
+      const credits = approve && req.plan === 'credits' ? Number(b.credits) : null;
+      if (credits !== null && !(credits > 0 && credits <= 1_000_000)) return fail(400, 'Say how many credits to give, up to 1,000,000.');
+      // Closed before anything is given, so a double click can't give credits twice.
+      const { rowCount } = await pool.query(
+        `update upgrade_request set status = $2, handled_by = $3, handled_at = now() where id = $1 and status = 'open'`,
+        [req.id, approve ? 'approved' : 'declined', who.admin.id],
       );
-      await audit(who.admin.id, `upgrade.${b.action}`, req.user_id, { plan: req.plan, request: req.id });
+      if (!rowCount) return fail(404, 'No open request with that id.');
+      if (approve) {
+        try {
+          const s = await settings.get();
+          if (credits === null) await setPlan(pool, req.user_id, req.plan, s, { actorId: who.admin.id, note: 'Upgrade request approved' });
+          else {
+            await getAccount(pool, req.user_id, s);
+            await adjust(pool, req.user_id, Math.round(credits * MC), { note: 'Asked for more credits', actorId: who.admin.id });
+          }
+        } catch (error) {
+          await pool.query(`update upgrade_request set status = 'open', handled_by = null, handled_at = null where id = $1`, [req.id]).catch(() => {});
+          throw error;
+        }
+      }
+      await audit(who.admin.id, `upgrade.${b.action}`, req.user_id, { plan: req.plan, request: req.id, ...(credits === null ? {} : { credits }) });
       return json({ ok: true });
     },
 

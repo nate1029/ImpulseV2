@@ -64,7 +64,7 @@ async function call(method, path, body) {
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
   });
   let data = null;
-  try { data = await res.json(); } catch {}
+  try { data = await res.json(); } catch { /* an empty answer */ }
   if (res.status === 401) { location.href = '/sign-in/?next=/admin/'; throw new ApiError('Signed out'); }
   if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`);
   return data;
@@ -309,18 +309,23 @@ async function userDetail(main, id, query) {
 async function requests(main, query) {
   const status = ['open', 'approved', 'declined'].includes(query.get('status')) ? query.get('status') : 'open';
   const data = await get(`/requests?status=${status}`);
-  const decide = async (r, action) => {
+  const decide = async (r, action, credits) => {
     try {
-      await post(`/requests/${r.id}`, { action });
-      toast(action === 'approve' ? `${r.user.email} is now on ${r.plan}` : 'Request declined');
+      await post(`/requests/${r.id}`, { action, credits });
+      toast(action !== 'approve' ? 'Request declined' : credits ? `${r.user.email} got ${whole.format(credits)} credits` : `${r.user.email} is now on ${r.plan}`);
       route();
       refreshCount();
     } catch (error) {
       toast(error.message, true);
     }
   };
+  const approve = (r) => {
+    if (r.plan !== 'credits') return h('button', { type: 'button', class: 'btn small primary', onclick: () => decide(r, 'approve') }, 'Approve');
+    const amount = h('input', { class: 'input', type: 'number', min: '1', max: '1000000', value: '200', style: 'width:96px;height:28px', 'aria-label': `Credits for ${r.user.email}` });
+    return [amount, h('button', { type: 'button', class: 'btn small primary', onclick: () => decide(r, 'approve', Number(amount.value)) }, 'Give credits')];
+  };
   main.replaceChildren(
-    pageHead('Upgrade requests', 'Until a payment provider is connected, upgrades are requests you approve here.',
+    pageHead('Requests', 'People who used the contact button to ask for more credits. Open a name to see the full email address.',
       seg([['open', 'Open'], ['approved', 'Approved'], ['declined', 'Declined']], status, (v) => { location.hash = `#/requests?status=${v}`; }, 'Status')),
     h('section', { class: 'panel' }, data.requests.length ? h('table', {},
       h('thead', {}, h('tr', {}, h('th', { text: 'User' }), h('th', { text: 'Wants' }), h('th', { text: 'Now on' }), h('th', { text: 'Note' }), h('th', { text: 'When' }), status === 'open' ? h('th', {}) : null)),
@@ -328,10 +333,10 @@ async function requests(main, query) {
         h('td', {}, h('a', { href: `#/users/${r.user.id}` }, person(r.user))),
         h('td', {}, h('span', { class: 'tag', text: r.plan })),
         h('td', {}, h('span', { class: 'tag', text: r.user.plan })),
-        h('td', { class: 'muted', text: r.note || '' }),
+        h('td', { class: 'muted', style: 'white-space:pre-line', text: r.note || '' }),
         h('td', { class: 'muted', text: ago(r.at) }),
         status === 'open' ? h('td', {}, h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'btn small primary', onclick: () => decide(r, 'approve') }, 'Approve'),
+          approve(r),
           h('button', { type: 'button', class: 'btn small', onclick: () => decide(r, 'decline') }, 'Decline'))) : null))))
       : h('p', { class: 'empty', text: status === 'open' ? 'No open requests.' : 'Nothing here.' })));
 }
@@ -470,9 +475,7 @@ async function settings(main) {
         h('ul', { class: 'status-list' },
           check(srv.openai, srv.openai ? 'OpenAI API key is set' : 'No OpenAI API key: GPT models are not offered'),
           check(srv.anthropic, srv.anthropic ? 'Anthropic API key is set' : 'No Anthropic API key: Claude models are not offered'),
-          check(srv.google, srv.google ? 'Google sign-in is on' : 'Google sign-in is off (no client id)'),
-          check(srv.github, srv.github ? 'GitHub sign-in is on' : 'GitHub sign-in is off (no client id)'),
-          check(srv.email === 'resend', srv.email === 'resend' ? 'Email codes go out through Resend' : srv.email === 'log' ? 'Email codes are only printed to the server log' : 'Email sign-up is off'),
+          h('li', { class: 'muted', text: 'Sign-in: Google and GitHub, through Supabase' }),
           h('li', { class: 'muted', text: `Public address: ${srv.baseURL}` }))),
       savebar));
 }
@@ -587,9 +590,9 @@ async function signOut() {
 async function start() {
   gate('Checking your session…', 'amber pulse');
   let config = {};
-  try { config = await (await fetch('/v1/config')).json(); } catch {}
+  try { config = await (await fetch('/v1/config')).json(); } catch { /* the next request says what is wrong */ }
   if (config.supabase?.url && config.supabase?.anonKey) {
-    adminSupabase = window.supabase.createClient(config.supabase.url, config.supabase.anonKey);
+    adminSupabase = window.supabase.createClient(config.supabase.url, config.supabase.anonKey, { auth: { flowType: 'pkce' } });
   }
   const token = await freshToken();
   const res = await fetch('/admin/api/me', {

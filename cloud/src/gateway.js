@@ -414,10 +414,10 @@ export function createGateway(deps) {
     const plan = s.plans[account.plan] || s.plans.free;
     if (!plan.models.includes(model)) {
       const needed = cheapestPlanWith(s, model);
-      return { error: final(403, 'permission_error', `${MODELS[model].name} is part of the ${s.plans[needed]?.name || 'Pro'} plan. Upgrade, or pick another model.`) };
+      return { error: final(403, 'permission_error', `${MODELS[model].name} is part of the ${s.plans[needed]?.name || 'Pro'} plan. Contact us to get it, or pick another model.`) };
     }
     if (spendable(account) < MIN_TO_START) {
-      return { error: final(402, 'insufficient_credits', 'You are out of credits for this month. Upgrade for more, or wait for your monthly refill.') };
+      return { error: final(402, 'insufficient_credits', 'You are out of credits. Contact us for more, or wait for your next refill.') };
     }
     if (!(await allowRequest(pool, user.id, s.rateLimitPerMinute))) {
       return { error: error(429, 'rate_limit_error', 'Too many requests at once. Trying again in a moment.', { 'retry-after': '20' }) };
