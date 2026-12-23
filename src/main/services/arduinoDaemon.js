@@ -138,11 +138,26 @@ class ArduinoDaemon {
    * @param {{ fqbn: string, sketch_path: string, verbose?: boolean, export_dir?: string, build_properties?: string[] }} request
    */
   compileProcess(session, request) {
+    return this._process(session.client.Compile({ instance: session.instance, ...request }), 'Error during build: ');
+  }
+
+  /**
+   * An upload that looks like a child process, like compileProcess. The daemon
+   * has the cores loaded, so the upload tool starts at once instead of after
+   * the several silent seconds a fresh arduino-cli spends loading them.
+   * @param {{ client: object, instance: object }} session from ready()
+   * @param {{ fqbn: string, sketch_path: string, port: { address: string, protocol: string }, verbose?: boolean, dry_run?: boolean }} request
+   */
+  uploadProcess(session, request) {
+    return this._process(session.client.Upload({ instance: session.instance, ...request }));
+  }
+
+  /** A streaming call as a child process; `prefix` opens the last line of a failure. */
+  _process(call, prefix = '') {
     const proc = new EventEmitter();
     proc.stdout = new EventEmitter();
     proc.stderr = new EventEmitter();
     proc.daemonFailed = false;
-    const call = session.client.Compile({ instance: session.instance, ...request });
     proc.kill = () => call.cancel();
     call.on('data', (message) => {
       if (message.out_stream?.length) proc.stdout.emit('data', message.out_stream);
@@ -154,8 +169,8 @@ class ArduinoDaemon {
       setImmediate(() => {
         if (status.code === OK) return proc.emit('close', 0);
         if (status.code === CANCELLED) return proc.emit('close', null);
-        // What arduino-cli prints last when a build fails.
-        proc.stderr.emit('data', Buffer.from(`Error during build: ${status.details || 'failed'}\n`));
+        // What arduino-cli prints last when a build or an upload fails.
+        proc.stderr.emit('data', Buffer.from(`${prefix}${status.details || 'failed'}\n`));
         if (status.code !== INTERNAL) proc.daemonFailed = true;
         if (status.code === UNAVAILABLE) this.stop();
         return proc.emit('close', 1);

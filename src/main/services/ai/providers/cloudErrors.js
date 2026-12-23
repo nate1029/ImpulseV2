@@ -17,7 +17,7 @@ function friendlyCloudError(error) {
   const make = (message, code) => Object.assign(new Error(message), { code });
   if (cause?.offline) return make("Can't reach Impulse. Check your internet connection.", 'offline');
   if (status === 401) return make('Your Impulse session ended. Sign in again to keep building.', 'signed_out');
-  if (status === 402) return make(serverMessage || "You're out of credits. Upgrade for more, or wait for your monthly refill.", 'insufficient_credits');
+  if (status === 402) return make(serverMessage || "You're out of credits. Contact us for more, or wait for your next refill.", 'insufficient_credits');
   if (status === 403) return make(serverMessage || "Your account can't use this right now.", 'forbidden');
   if (status === 413) return make(serverMessage || 'This conversation is too long. Start a new chat.', 'too_long');
   if (status === 429) return make(serverMessage || 'Too many requests at once. Wait a moment and try again.', 'rate_limited');

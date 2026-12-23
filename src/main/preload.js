@@ -179,7 +179,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     processQuery: (query, context, mode) => ipcRenderer.invoke('ai:process-query', query, context, mode),
     cancel: () => ipcRenderer.invoke('ai:cancel'),
     generateCircuit: (sketchCode, options) => ipcRenderer.invoke('ai:generate-circuit', sketchCode, options),
-    verifyExecution: (obs) => ipcRenderer.invoke('ai:verify-execution', obs),
     /** Whether Impulse AI can answer (signed in, a model routed); needsSignIn otherwise. */
     ready: () => ipcRenderer.invoke('ai:ready'),
     ownKey: {
@@ -202,20 +201,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
   
-  // The Impulse account: sign-in, credits, plans. The session token stays in the main process.
+  // The Impulse account: sign-in, credits. The session token stays in the main process.
   cloud: {
     status: () => ipcRenderer.invoke('cloud:status'),
     refresh: () => ipcRenderer.invoke('cloud:refresh'),
-    signInEmail: (email) => ipcRenderer.invoke('cloud:sign-in-email', { email }),
-    verifyEmail: (email, otp) => ipcRenderer.invoke('cloud:verify-email', { email, otp }),
-    resendCode: (email) => ipcRenderer.invoke('cloud:resend-code', { email }),
     signInWithProvider: (provider) => ipcRenderer.invoke('cloud:sign-in-provider', { provider }),
     cancelSignIn: () => ipcRenderer.invoke('cloud:cancel-sign-in'),
     signOut: () => ipcRenderer.invoke('cloud:sign-out'),
     usage: (days) => ipcRenderer.invoke('cloud:usage', { days }),
-    plans: () => ipcRenderer.invoke('cloud:plans'),
     models: () => ipcRenderer.invoke('cloud:models'),
-    requestUpgrade: (plan, note) => ipcRenderer.invoke('cloud:request-upgrade', { plan, note }),
+    askForCredits: (note) => ipcRenderer.invoke('cloud:ask-credits', { note }),
     openAdmin: () => ipcRenderer.invoke('cloud:open-admin'),
     onStatus: (callback) => {
       const handler = (event, status) => callback(status);
@@ -314,20 +309,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
     updateState: (key, value) => ipcRenderer.send('ui:update-state', key, value),
     updateEditorCode: (code, filePath) => ipcRenderer.send('ui:update-editor-code', code, filePath ?? null),
     updateSketchPath: (path) => ipcRenderer.send('ui:update-sketch-path', path),
-    setShellMode: (mode) => ipcRenderer.send('ui:shell-mode', mode),
     updateBaudRate: (baudRate) => ipcRenderer.send('ui:update-baud-rate', baudRate),
     updateBoard: (board) => ipcRenderer.send('ui:update-board', board),
     updatePort: (port) => ipcRenderer.send('ui:update-port', port),
     updateCompileResult: (result) => ipcRenderer.send('ui:update-compile-result', result),
     updateCircuit: (facts) => ipcRenderer.send('ui:update-circuit', facts),
     
-    // The agent wants to upload: chat mode asks in the conversation.
+    // The agent wants to upload: the chat asks in the conversation.
     onConfirmUpload: (callback) => {
       const handler = (event, request) => callback(request);
       ipcRenderer.on('ui:confirm-upload', handler);
       return () => ipcRenderer.removeListener('ui:confirm-upload', handler);
     },
     replyConfirmUpload: (id, allowed) => ipcRenderer.send('ui:confirm-upload-reply', id, !!allowed),
+    // Work is under way: keep the window at full speed while it is covered or minimised.
+    setWorking: (working) => ipcRenderer.send('ui:working', !!working),
+    // The agent named its board and parts: they go on the canvas.
+    onShowParts: (callback) => {
+      const handler = async (event, request) => {
+        const shown = await Promise.resolve(callback(request)).catch(() => null);
+        ipcRenderer.send('ui:show-parts-reply', request.id, shown);
+      };
+      ipcRenderer.on('ui:show-parts', handler);
+      return () => ipcRenderer.removeListener('ui:show-parts', handler);
+    },
 
     onSetEditorCode: (callback) => {
       const handler = (event, code, filePath) => callback(code, filePath);

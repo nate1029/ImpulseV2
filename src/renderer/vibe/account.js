@@ -1,6 +1,6 @@
 // The Impulse account in chat mode: sign-in dialog (Google, GitHub, email +
 // password with an emailed code, password reset), the account menu, the
-// credits popover and the plans dialog. The session itself lives in the main
+// credits popover and the dialog that asks for more. The session itself lives in the main
 // process; this only shows its status.
 
 import { add, avatar, fill, fmtCredits, h, icon, led, toast } from './dom.js';
@@ -91,7 +91,6 @@ export function createAccount({ api, onSignedIn }) {
 
   function openSignIn({ pendingPrompt = null, start = 'choose' } = {}) {
     dialog?.close();
-    let email = '';
     const d = openDialog({
       label: 'Sign in to Impulse',
       onClose: () => {
@@ -139,7 +138,7 @@ export function createAccount({ api, onSignedIn }) {
         toast(`Using your ${result.vendor === 'claude' ? 'Anthropic' : 'OpenAI'} key. It stays on this computer.`);
         onSignedIn?.(status);
       });
-      return h('div', {},
+      return h('div', { class: 'v-form' },
         h('div', { class: 'v-or', text: 'or use your own API key' }),
         h('p', { class: 'v-sub', text: 'Calls go straight from this computer to OpenAI or Anthropic, billed to you. The key is stored encrypted on this machine.' }),
         form);
@@ -148,7 +147,6 @@ export function createAccount({ api, onSignedIn }) {
     function show(step) {
       fill(d.body);
       err.show('');
-      const auth = status.supabase ? { google: true, github: true, email: true } : {};
 
       if (!status.configured) {
         add(d.body,
@@ -161,89 +159,16 @@ export function createAccount({ api, onSignedIn }) {
       }
 
       if (step === 'choose') {
-        const providers = [];
-        if (auth.google) providers.push(h('button', { type: 'button', class: 'v-btn block', onclick: () => provider('google') }, icon(ICON.google), 'Continue with Google'));
-        if (auth.github) providers.push(h('button', { type: 'button', class: 'v-btn block', onclick: () => provider('github') }, icon(ICON.github), 'Continue with GitHub'));
-        // A server with no sign-in method switched on yet (a new deployment): say so instead of an empty dialog.
-        if (!providers.length && !auth.email) {
-          add(d.body,
-            h('h2', { text: 'Sign-in isn\'t open yet' }),
-            h('p', { class: 'v-sub', text: 'Impulse Cloud is running, but no way to sign in has been switched on yet. Use your own key meanwhile.' }),
-            note,
-            keyForm());
-          return;
-        }
-        const mail = field('Email', { type: 'email', autocomplete: 'email', required: true, value: email });
-        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Continue with email', dataset: { label: 'Continue with email' } });
-        const form = h('form', { class: 'v-form', novalidate: true }, mail.row, submit);
-        form.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          email = mail.input.value.trim();
-          if (!email) return err.show('Enter your email.');
-          busy(submit, true, 'Sending code…');
-          const result = await api.cloud.signInEmail(email);
-          busy(submit, false, 'Sending code…');
-          if (await finished(result)) return;
-          if (result?.needsVerification) return show('verify');
-          err.show(result?.error || 'Could not send the code.');
-        });
+        const google = h('button', { type: 'button', class: 'v-btn block', onclick: () => provider('google') }, icon(ICON.google), 'Continue with Google');
+        const github = h('button', { type: 'button', class: 'v-btn block', onclick: () => provider('github') }, icon(ICON.github), 'Continue with GitHub');
         add(d.body, 
           h('h2', { text: pendingPrompt ? 'Sign in to send this' : 'Sign in to Impulse' }),
           h('p', { class: 'v-sub', text: welcome }),
           note,
-          providers.length ? h('div', { class: 'v-form' }, providers) : null,
-          providers.length && auth.email ? h('div', { class: 'v-or', text: 'or' }) : null,
-          auth.email ? form : null,
+          h('div', { class: 'v-form' }, google, github),
           err.el,
           keyForm());
-        requestAnimationFrame(() => (auth.email ? mail.input : d.body.querySelector('button.v-btn'))?.focus());
-        return;
-      }
-
-      if (step === 'verify') {
-        const code = field('Code', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', code: true, 'aria-label': '6-digit code' });
-        const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Verify', dataset: { label: 'Verify' } });
-        const form = h('form', { class: 'v-form', novalidate: true }, code.row, submit);
-        const verify = async () => {
-          const otp = code.input.value.trim();
-          if (!/^\d{6}$/.test(otp)) return err.show('Enter the 6-digit code from the email.');
-          busy(submit, true, 'Checking…');
-          const result = await api.cloud.verifyEmail(email, otp);
-          busy(submit, false, 'Checking…');
-          if (!(await finished(result))) err.show(result?.error || 'That code didn\'t work.');
-        };
-        form.addEventListener('submit', (e) => { e.preventDefault(); verify(); });
-        code.input.addEventListener('input', () => {
-          code.input.value = code.input.value.replace(/\D/g, '').slice(0, 6);
-          if (code.input.value.length === 6) verify();
-        });
-        const resend = h('button', { type: 'button', class: 'v-link', text: 'Send a new code' });
-        resend.addEventListener('click', async () => {
-          resend.disabled = true;
-          const result = await api.cloud.resendCode(email);
-          if (!result?.ok) {
-            resend.disabled = false;
-            return err.show(result?.error || 'Could not send a new code.');
-          }
-          let left = 30;
-          resend.textContent = `New code sent · ${left}s`;
-          const tick = setInterval(() => {
-            left -= 1;
-            if (!document.contains(resend) || left <= 0) {
-              clearInterval(tick);
-              resend.disabled = false;
-              resend.textContent = 'Send a new code';
-              return;
-            }
-            resend.textContent = `New code sent · ${left}s`;
-          }, 1000);
-        });
-        add(d.body, 
-          h('h2', { text: 'Check your email' }),
-          h('p', { class: 'v-sub' }, 'We sent a 6-digit code to ', h('strong', { text: email }), '. It expires in 10 minutes.'),
-          form, err.el,
-          h('div', { class: 'v-links' }, resend, h('button', { type: 'button', class: 'v-link', text: 'Use another email', onclick: () => show('choose') })));
-        requestAnimationFrame(() => code.input.focus());
+        requestAnimationFrame(() => google.focus());
         return;
       }
 
@@ -276,54 +201,29 @@ export function createAccount({ api, onSignedIn }) {
     return d;
   }
 
-  // ── Plans ──────────────────────────────────────────────────────────────
-  async function openPlans() {
-    const d = openDialog({ label: 'Plans', wide: true });
-    add(d.body, h('div', { class: 'v-waiting' }, led('amber', { pulse: true }), h('p', { text: 'Loading plans…' })));
-    const res = await api.cloud.plans();
-    if (!res?.ok) {
-      fill(d.body, h('h2', { text: 'Plans' }), h('div', { class: 'v-error' }, led('red'), h('span', { text: res?.error || 'Could not load the plans.' })));
-      return;
-    }
-    const { plans, current, pendingRequest } = res.data;
-    const render = (pending) => {
-      fill(d.body, 
-        h('h2', { text: 'Choose a plan' }),
-        h('p', { class: 'v-sub', text: 'Credits pay for the AI. A short question uses little; building and fixing a project uses more. Each plan refills on its own schedule.' }),
-        h('div', { class: 'v-plans' }, plans.map((p) => {
-          const isCurrent = p.id === current;
-          const requested = pending?.plan === p.id;
-          const cta = isCurrent
-            ? h('button', { type: 'button', class: 'v-btn block', disabled: true, text: 'Your plan' })
-            : p.id === 'free'
-              ? h('span', { class: 'v-label', text: 'Always available' })
-              : requested
-                ? h('button', { type: 'button', class: 'v-btn block', disabled: true, text: 'Requested' })
-                : h('button', {
-                  type: 'button', class: `v-btn block${p.id === 'pro' ? ' primary' : ''}`, text: `Get ${p.name}`,
-                  onclick: async (e) => {
-                    e.currentTarget.disabled = true;
-                    const r = await api.cloud.requestUpgrade(p.id);
-                    if (!r?.ok) {
-                      e.currentTarget.disabled = false;
-                      return toast(r?.error || 'Could not send the request.');
-                    }
-                    toast(`Request sent. You move to ${p.name} once the Impulse team approves it.`);
-                    render({ plan: p.id });
-                  },
-                });
-          return h('section', { class: 'v-plan', 'data-current': isCurrent || null },
-            h('div', { class: 'v-readout' }, h('span', { class: 'v-label', text: p.name }), isCurrent ? led('green') : null),
-            h('div', { class: 'v-plan-price' }, h('strong', { text: p.priceUsd ? `$${p.priceUsd}` : '$0' }), h('span', { text: p.priceUsd ? 'a month' : 'forever' })),
-            h('ul', {},
-              h('li', {}, icon(ICON.checkSmall), `${p.monthlyCredits.toLocaleString()} credits ${periodWords(p.periodHours)}`),
-              h('li', {}, icon(ICON.checkSmall), p.models.join(', ')),
-              h('li', {}, icon(ICON.checkSmall), 'Simulator, uploads and the IDE included')),
-            cta);
-        })),
-        pending ? h('p', { class: 'v-sub', text: `Your ${pending.plan === 'max' ? 'Max' : 'Pro'} request is with the Impulse team. Online payment is coming; until then we upgrade accounts by hand.` }) : null);
-    };
-    render(pendingRequest);
+  // ── More credits ───────────────────────────────────────────────────────
+  function openMoreCredits() {
+    const d = openDialog({ label: 'More credits' });
+    const err = errorBox();
+    const message = h('textarea', { class: 'v-text', rows: '4', maxlength: '500', required: true });
+    const submit = h('button', { type: 'submit', class: 'v-btn primary block', text: 'Contact us' });
+    const form = h('form', { class: 'v-form', novalidate: true },
+      h('label', { class: 'v-field-row' }, h('span', { text: 'What are you building, and how much do you need?' }), message),
+      submit, err.el);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      const res = await api.cloud.askForCredits(message.value).catch((x) => ({ ok: false, error: x?.message }));
+      submit.disabled = false;
+      if (!res?.ok) return err.show(res?.error || 'Could not send your message.');
+      d.close();
+      toast('Sent. The Impulse team has your message and your email address.');
+    });
+    add(d.body,
+      h('h2', { text: 'Need more credits?' }),
+      h('p', { class: 'v-sub', text: 'Send us a message and we can add credits to your account.' }),
+      form);
+    requestAnimationFrame(() => message.focus());
   }
 
   // ── Credits popover ────────────────────────────────────────────────────
@@ -346,7 +246,7 @@ export function createAccount({ api, onSignedIn }) {
         h('dt', { text: 'Bonus (never expire)' }), h('dd', { text: fmtCredits(c.bonusCredits) }),
         h('dt', { text: 'Refills' }), h('dd', { text: renews })),
       h('div', { class: 'v-answer-actions' },
-        h('button', { type: 'button', class: `v-btn${c.plan === 'free' ? ' primary' : ''}`, text: c.plan === 'free' ? 'Upgrade' : 'Plans', onclick: () => { closePopover(); openPlans(); } })));
+        h('button', { type: 'button', class: `v-btn${c.plan === 'free' ? ' primary' : ''}`, text: 'Get more credits', onclick: () => { closePopover(); openMoreCredits(); } })));
     popover(anchor, body, { align: 'end', label: 'Credits', className: 'v-usage-pop' });
   }
 
@@ -372,7 +272,7 @@ export function createAccount({ api, onSignedIn }) {
     menu(anchor, [
       { element: header },
       { separator: true },
-      { label: 'Credits and plan', icon: ICON.bolt, meta: status.credits ? fmtCredits(status.credits.remaining) : null, onSelect: () => openPlans() },
+      { label: 'Get more credits', icon: ICON.bolt, meta: status.credits ? fmtCredits(status.credits.remaining) : null, onSelect: () => openMoreCredits() },
       {
         label: learning.share ? 'Sharing fixes: on' : 'Sharing fixes: off',
         icon: ICON.checkSmall,
@@ -398,7 +298,7 @@ export function createAccount({ api, onSignedIn }) {
     load,
     refresh: async () => set(await api.cloud.refresh().catch(() => status)),
     openSignIn,
-    openPlans,
+    openMoreCredits,
     creditsPopover,
     accountMenu,
   };

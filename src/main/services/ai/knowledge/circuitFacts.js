@@ -62,12 +62,14 @@ function circuitBlock(circuit, { changed = false } = {}) {
   const by = circuit.changedBy === 'user' ? `, wired by the user${when(circuit.updatedAt)}`
     : circuit.changedBy === 'ai' ? `, placed by Impulse's circuit builder${when(circuit.updatedAt)}`
       : '';
+  if (!circuit.lines.length) {
+    return `[CIRCUIT] On the simulator canvas, not wired yet${by}: ${circuit.parts.join(', ') || 'only the board'}. Choose the pins in the sketch; Impulse wires these parts from your code when you finish.`;
+  }
   const out = [`[CIRCUIT] On the simulator canvas, saved as diagram.json next to the sketch${by}. These are the real connections: write for these pins and parts.`];
   if (circuit.parts.length) out.push(`Parts: ${circuit.parts.join(', ')}`);
   const lines = circuit.lines.slice(0, MAX_PIN_LINES);
   out.push(...lines);
   if (circuit.lines.length > lines.length) out.push(`… and ${circuit.lines.length - lines.length} more pins (get_circuit lists them all)`);
-  if (!circuit.lines.length) out.push('No part is wired to a board pin yet.');
   if (circuit.checks.length) {
     const shown = circuit.checks.slice(0, MAX_CHECKS);
     const errors = circuit.checks.filter((c) => c.level === 'error').length;
@@ -84,7 +86,7 @@ function circuitToolResult(circuit) {
   if (!circuit || !circuit.hasCircuit) {
     return {
       hasCircuit: false,
-      note: 'No circuit is drawn on the simulator canvas. If you need to see the wiring, ask the user to draw it in the simulator (side panel › Simulator, or the circuit builder from the sketch) so you can check it.',
+      note: 'No circuit is drawn on the simulator canvas. If you need to see the wiring, ask the user what is connected where.',
     };
   }
   return {

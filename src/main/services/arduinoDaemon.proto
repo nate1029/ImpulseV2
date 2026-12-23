@@ -13,6 +13,7 @@ service ArduinoCoreService {
   rpc PlatformSearch(PlatformSearchRequest) returns (PlatformSearchResponse);
   rpc LibraryList(LibraryListRequest) returns (LibraryListResponse);
   rpc Compile(CompileRequest) returns (stream CompileResponse);
+  rpc Upload(UploadRequest) returns (stream UploadResponse);
 }
 
 message Instance { int32 id = 1; }
@@ -72,6 +73,22 @@ message CompileRequest {
   string export_dir = 18;
 }
 message CompileResponse {
+  oneof message {
+    bytes out_stream = 1;
+    bytes err_stream = 2;
+  }
+}
+
+message Port { string address = 1; string protocol = 3; map<string, string> properties = 5; }
+message UploadRequest {
+  Instance instance = 1;
+  string fqbn = 2;
+  string sketch_path = 3;
+  Port port = 4;
+  bool verbose = 5;
+  bool dry_run = 10;
+}
+message UploadResponse {
   oneof message {
     bytes out_stream = 1;
     bytes err_stream = 2;

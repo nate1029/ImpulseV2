@@ -395,12 +395,6 @@ describe('AIAgent', () => {
       expect(Array.isArray(tools)).toBe(true);
       expect(tools.length).toBeGreaterThan(0);
     });
-
-    it('should return debug tools for debug mode', () => {
-      const agent = createAgent();
-      const tools = agent._getToolsForMode('debug');
-      expect(Array.isArray(tools)).toBe(true);
-    });
   });
 
   describe('analyzeError', () => {

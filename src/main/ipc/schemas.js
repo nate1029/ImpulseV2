@@ -43,7 +43,7 @@ const schemas = {
   aiProcessQuery: z.object({
     query: requiredString,
     context: z.record(z.unknown()).optional().default({}),
-    mode: z.enum(['agent', 'plan', 'ask', 'debug']).optional().default('agent')
+    mode: z.enum(['build', 'learn']).optional().default('build')
   }),
   aiAnalyzeError: z.object({ errorMessage: requiredString, context: z.record(z.unknown()).optional() }),
   aiAnalyzeSerial: z.object({ serialOutput: z.string().optional().default(''), lines: z.array(z.string()).optional().default([]) }),
@@ -70,7 +70,8 @@ const schemas = {
   aiGenerateCircuit: z.object({
     code: z.string().min(1).max(256 * 1024),
     board: z.string().max(64).optional().default('uno'),
-    catalog: z.string().max(256 * 1024).optional().default('')
+    catalog: z.string().max(256 * 1024).optional().default(''),
+    parts: z.array(z.string().max(120)).max(100).optional().default([])
   })
 };
 

@@ -12,6 +12,7 @@
  *   { phase: 'stage',    jobId, stage, label }
  *   { phase: 'progress', jobId, percent }
  *   { phase: 'output',   jobId, lines: string[] }          (noteworthy lines, batched)
+ *   { phase: 'live',     jobId, line }                     (the line a tool is still drawing: a progress bar)
  *   { phase: 'done',     jobId, ok, ms, result | error, summary, stage }
  *
  * The main process forwards them to the renderer as 'build:event'.
@@ -49,7 +50,8 @@ class BuildJobs extends EventEmitter {
 
   /**
    * Run a job. `work(handle)` does the actual compile/upload, reporting through
-   * the handle: `line(text)` for every output line, `stage(name)`, `progress(pct)`,
+   * the handle: `line(text)` for every output line, `partial(text)` for a line the
+   * tool is still drawing (a progress bar), `stage(name)`, `progress(pct)`,
    * `attach(childProcess)` so cancel can kill it, and `signal` to notice a cancel.
    * @template T
    * @param {{ kind: 'compile'|'upload', sketchPath: string, fqbn?: string, port?: string, label?: string }} spec
@@ -75,6 +77,7 @@ class BuildJobs extends EventEmitter {
       progress: null,
       lines: [],
       pending: [],
+      live: null,
       timer: null,
       process: null,
       controller: new AbortController(),
@@ -90,6 +93,7 @@ class BuildJobs extends EventEmitter {
       stage: (name) => this._stage(job, name),
       progress: (pct) => this._progress(job, pct),
       line: (text) => this._line(job, text),
+      partial: (text) => this._partial(job, text),
     };
 
     job.promise = (async () => {
@@ -148,13 +152,29 @@ class BuildJobs extends EventEmitter {
     this.emit('event', { phase: 'progress', jobId: job.id, kind: job.kind, percent: pct });
   }
 
-  _line(job, text) {
-    const line = String(text ?? '').replace(/\r$/, '');
+  /** The stage and percentage a line announces, whether it is finished or still being drawn. */
+  _read(job, line) {
+    // avrdude also draws a "Reading" bar for the chip's signature, before anything is written.
+    if (/^Reading \|/.test(line) && !['writing', 'verifying'].includes(job.stage)) return;
     // A tool's own stage or progress words count even when the line is long.
     const stage = stageOf(line);
     if (stage) this._stage(job, stage);
     const pct = progressOf(line);
     if (pct !== null) this._progress(job, pct);
+  }
+
+  _partial(job, text) {
+    const line = String(text ?? '');
+    this._read(job, line);
+    if (!isNoteworthy(line)) return;
+    job.live = line;
+    if (!job.timer) job.timer = setTimeout(() => this._flush(job), BATCH_MS);
+  }
+
+  _line(job, text) {
+    const line = String(text ?? '').replace(/\r$/, '');
+    this._read(job, line);
+    job.live = null;
     if (!isNoteworthy(line)) return;
     job.lines.push(line);
     if (job.lines.length > KEEP_LINES) job.lines.splice(0, job.lines.length - KEEP_LINES);
@@ -164,10 +184,16 @@ class BuildJobs extends EventEmitter {
 
   _flush(job) {
     if (job.timer) { clearTimeout(job.timer); job.timer = null; }
-    if (!job.pending.length) return;
-    const lines = job.pending;
-    job.pending = [];
-    this.emit('event', { phase: 'output', jobId: job.id, kind: job.kind, lines });
+    if (job.pending.length) {
+      const lines = job.pending;
+      job.pending = [];
+      this.emit('event', { phase: 'output', jobId: job.id, kind: job.kind, lines });
+    }
+    if (job.live !== null) {
+      const line = job.live;
+      job.live = null;
+      this.emit('event', { phase: 'live', jobId: job.id, kind: job.kind, line });
+    }
   }
 }
 

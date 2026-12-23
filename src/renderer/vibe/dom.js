@@ -1,5 +1,10 @@
 // Small DOM helpers for chat mode. Text always goes in as text nodes.
 
+const mac = navigator.platform.startsWith('Mac');
+/** The shortcut key as this computer's menus write it: ⌘N, Ctrl+N. */
+export const MOD = mac ? '⌘' : 'Ctrl+';
+export const SHOW_IN_FOLDER = mac ? 'Show in Finder' : 'Show in folder';
+
 /**
  * h('div', { class: 'x', onclick, html }, child, 'text', …)
  * `html` sets trusted markup (icons only); everything else is text.

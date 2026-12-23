@@ -1,11 +1,9 @@
-// Chat mode: Impulse's default view. One conversation to plan, build and
-// debug; the board, the simulator, the serial monitor and the code are one
-// click away; the full IDE is behind the Chat | IDE switch.
+// Impulse's window: one conversation, with the board it builds for beside it.
 //
-// Layout follows the owner's sketch (docs/design/chat-mode.md): chats and
-// projects on the left with the account at the bottom; the board chip, the
-// switch, Serial and Simulator on top; the composer at the bottom with mode,
-// model, "+" and the credits ring; a side panel for the bench.
+// Chats and projects on the left with the account at the bottom; the board
+// chip, Upload, Serial and Simulator on top; the composer at the bottom with
+// Build | Learn, "+" and the credits ring; a side panel for the simulator, the
+// serial monitor, the code and the files.
 
 import './vibe.css';
 import { CharField } from './char-field.js';
@@ -17,17 +15,15 @@ import { refillWhen } from './credits-text.js';
 import { createBench } from './bench.js';
 import { closePopover, menu, popover } from './menu.js';
 import { ICON } from './icons.js';
-import { avatar, fill, fmtCredits, h, icon, led, timeAgo, toast } from './dom.js';
+import { avatar, fill, fmtCredits, h, icon, led, MOD, SHOW_IN_FOLDER, timeAgo, toast } from './dom.js';
 import { stepLabel } from '../morph-orb/morph-orb.js';
 import { verdictText } from '../verify.js';
 
-const SHELL_KEY = 'impulse-shell';
 const SIDE_KEY = 'impulse-vibe-side';
 
 const MODES = {
-  agent: { label: 'Agent', sub: 'Writes the code, wires the circuit, runs it', icon: ICON.agent, placeholder: 'Build something. What should your board do?' },
-  plan: { label: 'Plan', sub: 'Parts, wiring and steps first. Changes nothing', icon: ICON.plan, placeholder: 'Plan a build. What are you making?' },
-  debug: { label: 'Debug', sub: 'Finds out why it doesn\'t work and fixes it', icon: ICON.debug, placeholder: 'What\'s going wrong?' },
+  build: { label: 'Build', title: 'Writes the code, wires the circuit, runs it and fixes what breaks', placeholder: 'What should your board do?' },
+  learn: { label: 'Learn', title: 'Explains how things work. Changes nothing in your project', placeholder: 'What do you want to understand?' },
 };
 
 const STARTERS = [
@@ -52,8 +48,8 @@ const side = h('aside', { class: 'v-side', 'aria-label': 'Chats and projects' },
     h('span', { class: 'v-brand' }, icon(ICON.pulse), h('span', { class: 'v-label', text: 'Impulse' })),
     h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Hide the sidebar', title: 'Hide the sidebar', html: ICON.sidebar, onclick: () => setSide(false) })),
   h('div', { class: 'v-side-actions' },
-    h('button', { type: 'button', class: 'v-side-action primary', onclick: () => newChat() }, icon(ICON.plus), 'New chat', h('span', { class: 'v-kbd', text: '⌘N' })),
-    h('button', { type: 'button', class: 'v-side-action', onclick: (e) => openSearch(e.currentTarget) }, icon(ICON.search), 'Search', h('span', { class: 'v-kbd', text: '⌘K' }))),
+    h('button', { type: 'button', class: 'v-side-action primary', onclick: () => newChat() }, icon(ICON.plus), 'New chat', h('span', { class: 'v-kbd', text: `${MOD}N` })),
+    h('button', { type: 'button', class: 'v-side-action', onclick: (e) => openSearch(e.currentTarget) }, icon(ICON.search), 'Search', h('span', { class: 'v-kbd', text: `${MOD}K` }))),
   chatList,
   h('div', { class: 'v-side-foot' }, meButton, settingsButton));
 
@@ -61,10 +57,8 @@ const side = h('aside', { class: 'v-side', 'aria-label': 'Chats and projects' },
 const boardChip = h('button', { type: 'button', class: 'v-board-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Board and port' });
 const sideToggle = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Show the sidebar', title: 'Show the sidebar', html: ICON.sidebar, hidden: true, onclick: () => setSide(true) });
 // Upload sits next to the board it uploads to; Verify beside it.
-const uploadButton = h('button', { type: 'button', class: 'v-board-action upload', 'aria-label': 'Upload to the board', title: 'Upload to the board (⌘U)' }, icon(ICON.upload), h('span', { text: 'Upload' }));
-const verifyButton = h('button', { type: 'button', class: 'v-board-action', 'aria-label': 'Verify (compile)', title: 'Verify: compile without uploading (⌘R)' }, icon(ICON.verify));
-const switchChat = h('button', { type: 'button', 'aria-pressed': 'true', text: 'Chat' });
-const switchIde = h('button', { type: 'button', 'aria-pressed': 'false', text: 'IDE', title: 'The full IDE: files, editor, tools (⌘E)' });
+const uploadButton = h('button', { type: 'button', class: 'v-board-action upload', 'aria-label': 'Upload to the board', title: `Upload to the board (${MOD}U)` }, icon(ICON.upload), h('span', { text: 'Upload' }));
+const verifyButton = h('button', { type: 'button', class: 'v-board-action', 'aria-label': 'Verify (compile)', title: `Verify: compile without uploading (${MOD}R)` }, icon(ICON.verify));
 const serialButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Serial monitor', title: 'Serial monitor', 'aria-pressed': 'false', html: ICON.terminal });
 const simButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Simulator', title: 'Simulator', 'aria-pressed': 'false', html: ICON.sim });
 const serialDot = led('green');
@@ -78,7 +72,6 @@ const top = h('header', { class: 'v-top' },
   verifyButton,
   h('div', { class: 'v-top-right' },
     updateChip,
-    h('div', { class: 'v-switch', role: 'group', 'aria-label': 'View' }, switchChat, switchIde),
     serialButton, simButton));
 
 // Stage: field, empty state, conversation
@@ -91,12 +84,13 @@ const scroller = h('div', { class: 'v-scroll' }, emptyState, thread);
 const folderChip = h('button', { type: 'button', class: 'v-folder-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Where the code goes' });
 const announce = h('span', { class: 'v-announce', hidden: true }, led('amber'), h('span'));
 const input = h('textarea', { class: 'v-input', rows: '1', spellcheck: 'false', 'aria-label': 'Message Impulse' });
-const modeChip = h('button', { type: 'button', class: 'v-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Mode' });
-const plusButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'More tools', title: 'Libraries, examples, upload…', 'aria-haspopup': 'menu', 'aria-expanded': 'false', html: ICON.plus });
+const modeButtons = Object.entries(MODES).map(([id, m]) => h('button', { type: 'button', 'aria-pressed': 'false', dataset: { mode: id }, title: m.title, text: m.label, onclick: () => setChatMode(id) }));
+const modeSwitch = h('div', { class: 'v-switch', role: 'group', 'aria-label': 'Mode' }, modeButtons);
+const plusButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Add to your project', title: 'Libraries, files, examples…', 'aria-haspopup': 'menu', 'aria-expanded': 'false', html: ICON.plus });
 const sendButton = h('button', { type: 'submit', class: 'v-send', 'aria-label': 'Send', title: 'Send (Enter)', html: ICON.send, disabled: true });
 const composer = h('form', { class: 'v-composer', novalidate: true },
   input,
-  h('div', { class: 'v-composer-row' }, modeChip, plusButton, h('span', { class: 'v-spacer' }), sendButton));
+  h('div', { class: 'v-composer-row' }, modeSwitch, plusButton, h('span', { class: 'v-spacer' }), sendButton));
 const hint = h('span', { class: 'v-hint', text: 'Enter to send · Shift+Enter for a new line' });
 const creditsButton = h('button', { type: 'button', class: 'v-credits', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
 // The gateway refuses AI below 1 credit (MIN_TO_START). Keep the UI's "out of
@@ -126,41 +120,12 @@ const account = createAccount({
 let bench = null;
 let charField = null;
 let busy = false;
-let mode = 'agent';
+let mode = 'build';
 let pending = null;
-let shellReady = false;
+/** Stop was pressed: the steps after the answer (wiring, checking) are skipped. */
+let halted = false;
 
-/* ═════════════════════════════ shell: Chat | IDE ════════════════════════ */
-
-function shellMode() {
-  return document.documentElement.dataset.shell === 'ide' ? 'ide' : 'vibe';
-}
-
-function setMode(next, { save = true } = {}) {
-  const target = next === 'ide' ? 'ide' : 'vibe';
-  if (shellReady && target === shellMode()) return;
-  shellReady = true;
-  closePopover();
-  if (target === 'ide') {
-    bench?.release();
-    charField?.pause();
-    impulse.ideChat?.render(chats.current.messages);
-  } else {
-    bench?.reclaim();
-    if (!chats.current.messages.length) charField?.resume();
-    renderThread();
-  }
-  document.documentElement.dataset.shell = target;
-  switchChat.setAttribute('aria-pressed', String(target === 'vibe'));
-  switchIde.setAttribute('aria-pressed', String(target === 'ide'));
-  window.dispatchEvent(new CustomEvent('impulse:shell-changed', { detail: { mode: target } }));
-  api.ui?.setShellMode?.(target);
-  if (save) {
-    try { localStorage.setItem(SHELL_KEY, target); } catch { /* no storage */ }
-  }
-  if (target === 'ide') setTimeout(() => window.state?.editor?.refresh?.(), 30);
-  else requestAnimationFrame(() => input.focus({ preventScroll: true }));
-}
+/* ═════════════════════════════ layout ═══════════════════════════════════ */
 
 let sideAutoHidden = false;
 
@@ -318,9 +283,9 @@ function userMessage(m) {
 function errorActions(m) {
   const actions = [];
   if (m.code === 'signed_out') actions.push(h('button', { type: 'button', class: 'v-btn primary', text: 'Sign in', onclick: () => account.openSignIn() }));
-  if (m.code === 'insufficient_credits') actions.push(h('button', { type: 'button', class: 'v-btn primary', text: 'See plans', onclick: () => account.openPlans() }));
-  if (m.code === 'forbidden' && /plan/i.test(m.text)) actions.push(h('button', { type: 'button', class: 'v-btn', text: 'See plans', onclick: () => account.openPlans() }));
-  if (!m.stopped && m.prompt) actions.push(h('button', { type: 'button', class: 'v-btn', onclick: () => send(m.prompt, { mode: m.mode }) }, icon(ICON.retry), 'Try again'));
+  if (m.code === 'insufficient_credits') actions.push(h('button', { type: 'button', class: 'v-btn primary', text: 'Get more credits', onclick: () => account.openMoreCredits() }));
+  if (m.code === 'forbidden' && /plan/i.test(m.text)) actions.push(h('button', { type: 'button', class: 'v-btn', text: 'Contact us', onclick: () => account.openMoreCredits() }));
+  if (!m.stopped && m.prompt) actions.push(h('button', { type: 'button', class: 'v-btn', onclick: () => send(m.prompt, { mode: MODES[m.mode] ? m.mode : 'build' }) }, icon(ICON.retry), 'Try again'));
   return actions.length ? h('div', { class: 'v-answer-actions' }, actions) : null;
 }
 
@@ -336,10 +301,10 @@ function assistantMessage(m) {
   const body = h('div', { class: 'v-prose', html: impulse.ai.format(m.text || '') });
   if (m.applied) impulse.ai.markApplied(body, m.applied);
   const parts2 = [head, body];
-  if (m.ok && m.mode === 'plan') {
+  // Chats from before Build and Learn have 'plan' and 'ask' answers.
+  if (m.ok && ['learn', 'plan', 'ask'].includes(m.mode)) {
     parts2.push(h('div', { class: 'v-answer-actions' },
-      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send('Build the plan above.', { mode: 'agent' }) }, icon(ICON.agent), 'Build this'),
-      h('button', { type: 'button', class: 'v-btn', text: 'Change something', onclick: () => input.focus() })));
+      h('button', { type: 'button', class: 'v-btn', onclick: () => send('Build what you described above.', { mode: 'build' }) }, icon(ICON.agent), 'Build this')));
   }
   if (!m.ok) parts2.push(errorActions(m));
   parts2.push(stepsBlock(m.steps));
@@ -355,7 +320,7 @@ function verifyCard(m) {
   if (!r.ok && failures.length) {
     card.append(h('ul', { class: 'v-steps' }, failures.slice(0, 4).map((f) => h('li', { class: 'v-step' }, led('red'), h('span', { text: String(f).split('\n')[0].slice(0, 180) })))));
     card.append(h('div', { class: 'v-answer-actions' },
-      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(`The simulator check failed:\n${failures.join('\n')}\nFix the sketch so it compiles and these checks pass.`, { mode: 'agent' }) }, 'Fix it'),
+      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(`The simulator check failed:\n${failures.join('\n')}\nFix the sketch so it compiles and these checks pass.`, { mode: 'build' }) }, 'Fix it'),
       h('button', { type: 'button', class: 'v-btn', onclick: () => bench.open('sim') }, icon(ICON.sim), 'Open the simulator')));
   } else if (r.ok) {
     card.append(h('div', { class: 'v-answer-actions' },
@@ -370,7 +335,7 @@ function noticeCard(m) {
   if (m.text) card.append(m.kind === 'board' ? h('pre', { class: 'v-card-log', text: m.text }) : h('p', { text: m.text }));
   if (m.prompt) {
     card.append(h('div', { class: 'v-answer-actions' },
-      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(m.prompt, { mode: 'debug' }) }, icon(ICON.debug), 'Fix it'),
+      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(m.prompt, { mode: 'build' }) }, icon(ICON.debug), 'Fix it'),
       h('button', { type: 'button', class: 'v-btn', text: 'Open the simulator', onclick: () => bench.open('sim') })));
   }
   return h('div', { class: 'v-msg-ai', dataset: { id: m.id } }, card);
@@ -451,6 +416,7 @@ function liveMessage() {
 
 function setBusy(on) {
   busy = on;
+  api.ui?.setWorking?.(on);
   sendButton.toggleAttribute('data-busy', on);
   sendButton.innerHTML = on ? ICON.stop : ICON.send;
   sendButton.setAttribute('aria-label', on ? 'Stop' : 'Send');
@@ -464,6 +430,9 @@ function shake() {
 }
 
 
+/** Steps that mean the sketch is being written (the simulator's status line says so). */
+const CODE_STEPS = new Set(['set_editor_code', 'edit_code', 'replace_in_code']);
+
 async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   const text = String(textArg ?? input.value).trim();
   if (busy) return;
@@ -471,14 +440,13 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
     shake();
     return;
   }
-  if (impulse.ai.busy()) {
-    toast('The IDE\'s chat is still answering. Wait for it, or stop it there.');
-    return;
-  }
   const useMode = modeArg || mode;
   if (useMode !== mode) setChatMode(useMode);
+  const building = useMode === 'build';
 
-  const ready = await impulse.ai.ensureModel();
+  // Once Impulse AI has answered, don't wait for the server to say it still can:
+  // a turn that fails on that says so itself, with a way to sign in.
+  const ready = impulse.ai.info().ready ? { ok: true } : await impulse.ai.ensureModel();
   if (!ready.ok) {
     if (ready.needsSignIn) {
       pending = { text, mode: useMode };
@@ -492,9 +460,9 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   if (credits && credits.remaining < MIN_CREDITS) {
     append(noticeCard({
       id: 'out', state: 'red', title: 'You\'re out of credits',
-      text: `Your ${credits.planName} credits refill ${refillWhen(credits.periodEnd, credits.periodHours)}. Upgrade to keep building now.`,
+      text: `Your ${credits.planName} credits refill ${refillWhen(credits.periodEnd, credits.periodHours)}. Contact us to keep building now.`,
     }));
-    account.openPlans();
+    account.openMoreCredits();
     return;
   }
 
@@ -504,9 +472,20 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   }
   setBusy(true);
   chats.begin(text);
+  // The question and the simulator are on screen before anything is waited for.
+  setEmpty(false);
+  halted = false;
+  const asked = userMessage({ id: 'sending', text });
+  const live = liveMessage();
+  append(asked);
+  append(live.el);
+  if (building) {
+    bench.open('sim');
+    bench.simStatus('Placing the parts…');
+  }
 
   // Builds need a sketch to write into: a new chat gets its own project.
-  if ((useMode === 'agent' || useMode === 'debug') && !impulse.project.current()) {
+  if (building && !impulse.project.current()) {
     const project = await impulse.project.create(projectNameFrom(text));
     if (project) {
       chats.set({ project });
@@ -519,14 +498,16 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   }
 
   const userRecord = chats.add({ role: 'user', text, snapshot: impulse.ai.snapshot(text) });
-  setEmpty(false);
-  append(userMessage(userRecord));
+  asked.replaceWith(userMessage(userRecord));
   chats.set({ status: 'working', mode: useMode });
   renderChats();
+  // The board and the parts the message names, while the model is still reading it.
+  if (building) await impulse.sim.preview(text).catch((e) => console.warn('Could not show the parts', e));
 
-  const live = liveMessage();
-  append(live.el);
-  const offStep = api.ai.onStep?.((step) => live.step(step));
+  const offStep = api.ai.onStep?.((step) => {
+    live.step(step);
+    if (building && step.type === 'tool' && CODE_STEPS.has(step.name)) bench.simStatus('Writing the code…');
+  });
   // Every model runs on the account's credits: show what this turn cost.
   const before = account.status.credits?.remaining ?? null;
   let result;
@@ -559,12 +540,11 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   chats.set({ status: ok ? 'ok' : result?.stopped ? 'stopped' : 'error' });
   setBusy(false);
   renderChats();
-  syncIde();
   if (ok) impulse.ai.recordUsage(result.data);
 
   // The answer carries the whole sketch instead of editing the file: write it in for the user.
   let edited = ok && impulse.ai.editedCode(result.data);
-  if (ok && !edited && (useMode === 'agent' || useMode === 'debug')) {
+  if (ok && !edited && building) {
     const applied = await impulse.ai.applyAnswerCode(record.text);
     if (applied) {
       edited = true;
@@ -577,15 +557,33 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   // Code changed: run it in the simulator before anyone trusts it.
   if (edited) {
     bench.refreshCode();
-    const checking = noticeCard({ id: 'checking', state: 'amber', title: 'Checking it in the simulator…' });
+    setBusy(true);
+    const checking = noticeCard({ id: 'checking', state: 'amber', title: 'Wiring the circuit…' });
+    const say = (text) => {
+      checking.querySelector('.v-card-head').lastChild.textContent = text;
+      bench.simStatus(text);
+    };
     checking.querySelector('.v-led').setAttribute('data-pulse', '');
     append(checking);
-    const check = await impulse.ai.verify();
-    checking.remove();
+    let check = null;
+    try {
+      bench.simStatus('Wiring the circuit…');
+      await impulse.sim.wire().catch(() => false);
+      if (!halted) {
+        say('Checking it in the simulator…');
+        check = await impulse.ai.verify();
+      }
+    } finally {
+      checking.remove();
+      bench.simStatus('');
+      setBusy(false);
+    }
+    if (halted) check = null;
     if (check) {
       const card = chats.add({ role: 'card', kind: 'verify', result: check });
       append(verifyCard(card));
-      syncIde();
+      // It works: leave it running where the person is looking.
+      if (check.ok && bench.tab === 'sim') impulse.sim.run();
     }
     await loadProjectFiles();
     renderChats();
@@ -595,20 +593,17 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
     // is what made this go round in circles.
     if (check && !check.ok && autoFix < 1) {
       const circuit = await impulse.sim.facts?.();
-      await send(simulatorFixPrompt(check, { wiring: circuit?.lines?.join('\n') || '', hasCircuit: !!circuit?.hasCircuit }), { mode: 'agent', autoFix: autoFix + 1 });
+      await send(simulatorFixPrompt(check, { wiring: circuit?.lines?.join('\n') || '', hasCircuit: !!circuit?.hasCircuit }), { mode: 'build', autoFix: autoFix + 1 });
     }
     return;
   }
+  bench.simStatus('');
   chats.save();
-}
-
-/** The IDE's chat panel shows this conversation too (when it's the view on screen). */
-function syncIde() {
-  if (shellMode() === 'ide') impulse.ideChat.render(chats.current.messages);
 }
 
 function stop() {
   if (!busy) return;
+  halted = true;
   api.ai.cancel?.().catch(() => {});
 }
 
@@ -621,34 +616,19 @@ function autosize() {
 }
 
 function setChatMode(next) {
-  mode = MODES[next] ? next : 'agent';
+  mode = MODES[next] ? next : 'build';
   impulse.ai.setMode(mode);
-  fill(modeChip, icon(MODES[mode].icon), MODES[mode].label, icon(ICON.caret));
+  for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   input.placeholder = MODES[mode].placeholder;
 }
 
-function openModeMenu(anchor) {
-  menu(anchor, Object.entries(MODES).map(([id, m]) => ({
-    label: m.label, sub: m.sub, icon: m.icon, checked: mode === id, onSelect: () => setChatMode(id),
-  })), { label: 'Mode', side: 'top' });
-}
-
 function openPlusMenu(anchor) {
-  const board = impulse.board.current();
   menu(anchor, [
-    { heading: 'Add to your project' },
     { label: 'Libraries', sub: 'What this sketch needs, and anything else to add', icon: ICON.library, onSelect: () => openLibraries({ impulse }) },
     { label: 'Files', sub: 'Open, add, rename or delete the project\'s files', icon: ICON.folder, onSelect: () => bench.open('files') },
     { label: 'Examples', sub: 'Open a ready-made sketch and circuit', icon: ICON.examples, onSelect: () => openExamples() },
     { label: 'Open a folder…', sub: 'Work on a sketch you already have', icon: ICON.folderPlus, onSelect: () => openExistingFolder() },
-    { separator: true },
-    { heading: 'Board' },
-    { label: 'Verify (compile)', meta: '⌘R', icon: ICON.verify, disabled: !impulse.project.current(), onSelect: () => boardAction('verify') },
-    { label: 'Upload to the board', meta: '⌘U', sub: board.portPresent ? `${board.name || 'Board'} on ${board.port}` : 'Connect a board first', icon: ICON.upload, disabled: !board.portPresent || !impulse.project.current(), onSelect: () => boardAction('upload') },
-    { label: 'Choose a board', sub: 'Impulse installs what a board needs when you pick it', icon: ICON.chip, onSelect: () => openBoardMenu(boardChip) },
-    { label: 'Serial monitor', icon: ICON.terminal, onSelect: () => bench.open('serial') },
-    { label: 'Serial plotter', sub: 'Opens the IDE view', icon: ICON.plotter, onSelect: () => impulse.tools.open('plotter') },
-  ], { label: 'More tools', side: 'top' });
+  ], { label: 'Add to your project', side: 'top' });
 }
 
 /** The simulator's gallery of ready-made sketches and circuits, in the side panel. */
@@ -659,7 +639,7 @@ function openExamples() {
 
 /* ═════════════════════════════ builds ═══════════════════════════════════ */
 // A compile or upload as it runs (main/services/buildJobs.js streams it): a
-// card with the stage, the upload percentage and the last lines; at the end,
+// card with the stage, the upload percentage and arduino-cli's own output; at the end,
 // Arduino IDE's memory summary, or what went wrong and what to do.
 
 let liveBuild = null;
@@ -696,6 +676,14 @@ function liveBuildCard(info) {
   const meter = h('div', { class: 'v-meter v-build-meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', hidden: true }, bar);
   const log = h('pre', { class: 'v-card-log v-build-log', hidden: true });
   const all = [];
+  let drawing = '';
+  const show = () => {
+    log.hidden = false;
+    // Follow the output, unless the person scrolled up to read.
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+    log.textContent = (drawing ? [...all, drawing] : all).join('\n');
+    if (follow) log.scrollTop = log.scrollHeight;
+  };
   let stageText = stage.textContent;
   const el = h('div', { class: 'v-msg-ai', 'aria-busy': 'true', dataset: { build: info.id } },
     h('div', { class: 'v-card v-build' },
@@ -709,9 +697,13 @@ function liveBuildCard(info) {
     lines(lines) {
       all.push(...lines.map((l) => stripAnsi(String(l))));
       if (all.length > BUILD_LOG_LINES) all.splice(0, all.length - BUILD_LOG_LINES);
-      log.hidden = false;
-      log.textContent = all.slice(-12).join('\n');
-      log.scrollTop = log.scrollHeight;
+      drawing = '';
+      show();
+    },
+    /** The line a tool is still drawing (a progress bar): it replaces itself. */
+    drawing(line) {
+      drawing = stripAnsi(String(line));
+      show();
     },
     stage(label) {
       stageText = label;
@@ -724,6 +716,7 @@ function liveBuildCard(info) {
       bar.style.width = `${pct}%`;
       meter.setAttribute('aria-valuenow', String(pct));
       stage.textContent = `${stageText} ${pct}%`;
+      setAnnounce(`${info.kind === 'upload' ? 'Upload' : 'Build'}: ${stageText.toLowerCase()} ${pct}%`, 'amber', { pulse: true });
     },
     tail: (n) => all.slice(-n),
     stop: () => clearInterval(tick),
@@ -786,7 +779,7 @@ function buildRecordCard(m) {
     card.append(h('p', { class: /^\[PIN CHECK\]|^- |^Low memory/.test(line) ? 'v-build-pin' : 'v-build-summary', text: line.replace(/^\[PIN CHECK\] /, '') }));
   }
   const actions = [];
-  if (!m.ok && !stopped) actions.push(h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(fixPrompt(m), { mode: 'debug' }) }, icon(ICON.debug), 'Fix it'));
+  if (!m.ok && !stopped) actions.push(h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(fixPrompt(m), { mode: 'build' }) }, icon(ICON.debug), 'Fix it'));
   if (m.ok && m.build === 'compile' && impulse.board.current().portPresent) actions.push(h('button', { type: 'button', class: 'v-btn', onclick: () => boardAction('upload') }, icon(ICON.upload), 'Upload to the board'));
   let fullLog = null;
   if (m.log?.length) {
@@ -845,6 +838,7 @@ function onBuildEvent(ev) {
   }
   if (!liveBuild || ev.jobId !== liveBuild.id) return;
   if (ev.phase === 'output') { liveBuild.lines(ev.lines); scrollIfNear(); }
+  else if (ev.phase === 'live') liveBuild.drawing(ev.line);
   else if (ev.phase === 'stage') { liveBuild.stage(ev.label); scrollIfNear(); }
   else if (ev.phase === 'progress') liveBuild.progress(ev.percent);
   else if (ev.phase === 'done') {
@@ -860,7 +854,7 @@ function onBuildEvent(ev) {
       port: ev.port || live.port || null, fqbn: live.fqbn || null, ms: Math.round(ev.ms || 0),
       summary: ev.summary || [],
       error: ev.ok ? null : { code: ev.error?.code || null, title: ev.error?.title || '', hint: ev.error?.hint || '', excerpt: ev.error?.excerpt || '', diagnostics: (ev.error?.diagnostics || []).slice(0, 8) },
-      log: live.tail(60),
+      log: live.tail(200),
     });
     live.el.replaceWith(buildRecordCard(record));
     renderChats();
@@ -906,7 +900,7 @@ function renderBoard() {
   const hasProject = !!impulse.project.current();
   uploadButton.disabled = boardBusy || !hasProject || !b.portPresent;
   uploadButton.title = !hasProject ? 'Ask Impulse to build something first'
-    : b.portPresent ? `Upload to ${b.name || 'the board'} on ${b.port} (⌘U)` : 'Connect a board and pick its port to upload';
+    : b.portPresent ? `Upload to ${b.name || 'the board'} on ${b.port} (${MOD}U)` : 'Connect a board and pick its port to upload';
   verifyButton.disabled = boardBusy || !hasProject;
   const state = b.portPresent ? 'green' : b.fqbn ? 'amber' : null;
   fill(boardChip, 
@@ -972,7 +966,7 @@ function openFolderMenu(anchor) {
   const items = [];
   if (p) {
     items.push({ heading: 'This chat\'s project' }, { label: p.name, sub: p.folder, icon: ICON.folder, checked: true, onSelect: () => bench.open('code') });
-    items.push({ label: 'Show in Finder', onSelect: () => api.shell.showItemInFolder(p.file || p.folder) });
+    items.push({ label: SHOW_IN_FOLDER, onSelect: () => api.shell.showItemInFolder(p.file || p.folder) });
     items.push({ separator: true });
   }
   items.push(
@@ -1053,7 +1047,6 @@ function openSettingsMenu(anchor) {
   const dark = document.documentElement.dataset.theme !== 'light';
   menu(anchor, [
     { label: dark ? 'Light theme' : 'Dark theme', icon: dark ? ICON.sun : ICON.moon, onSelect: () => impulse.theme.toggle() },
-    { label: 'Switch to the IDE', icon: ICON.ide, meta: '⌘E', onSelect: () => setMode('ide') },
     { label: 'Preferences…', icon: ICON.settings, onSelect: () => impulse.tools.open('preferences') },
     { separator: true },
     { label: 'Report a problem…', onSelect: () => impulse.tools.open('report') },
@@ -1103,19 +1096,12 @@ function renderChats() {
     }
     const isCurrent = c.id === chats.current.id;
     const state = c.status === 'error' ? 'red' : c.status === 'working' || c.status === 'stopped' ? 'amber' : c.project ? 'green' : null;
-    const more = h('span', { class: 'v-icon-btn v-chat-more', role: 'button', tabindex: '0', 'aria-label': `More for ${c.title}`, html: ICON.more });
-    const row = h('button', { type: 'button', class: 'v-chat', 'aria-current': String(isCurrent), title: c.title }, led(isCurrent && busy ? 'amber' : state, { pulse: isCurrent && busy }), h('span', { class: 'v-chat-title', text: c.title }), more);
-    row.addEventListener('click', (e) => {
-      if (more.contains(e.target)) return;
-      openChat(c.id);
-    });
-    const openMore = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      chatMenu(more, c, row);
-    };
-    more.addEventListener('click', openMore);
-    more.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') openMore(e); });
+    const more = h('button', { type: 'button', class: 'v-icon-btn v-chat-more', 'aria-label': `More for ${c.title}`, html: ICON.more });
+    const row = h('div', { class: 'v-chat', 'aria-current': String(isCurrent) },
+      h('button', { type: 'button', class: 'v-chat-open', 'aria-current': String(isCurrent), title: c.title, onclick: () => openChat(c.id) },
+        led(isCurrent && busy ? 'amber' : state, { pulse: isCurrent && busy }), h('span', { class: 'v-chat-title', text: c.title })),
+      more);
+    more.addEventListener('click', () => chatMenu(more, c, row));
     nodes.push(row);
     if (isCurrent && c.project && projectFiles.folder === c.project.folder && projectFiles.files.length) {
       nodes.push(h('ul', { class: 'v-chat-files' }, projectFiles.files.map((f) => h('li', {},
@@ -1133,7 +1119,7 @@ async function openFile(path) {
 function chatMenu(anchor, c, row) {
   menu(anchor, [
     { label: 'Rename', onSelect: () => renameInline(c, row) },
-    c.project ? { label: 'Show the project in Finder', onSelect: () => api.shell.showItemInFolder(c.project.file || c.project.folder) } : null,
+    c.project ? { label: SHOW_IN_FOLDER, onSelect: () => api.shell.showItemInFolder(c.project.file || c.project.folder) } : null,
     { separator: true },
     {
       label: 'Delete chat', danger: true, sub: c.project ? 'The project folder stays on disk' : null,
@@ -1149,8 +1135,7 @@ function chatMenu(anchor, c, row) {
 
 function renameInline(c, row) {
   const field = h('input', { class: 'v-chat-rename', value: c.title, 'aria-label': 'Chat name', maxlength: '120' });
-  const titleEl = row.querySelector('.v-chat-title');
-  titleEl.replaceWith(field);
+  row.querySelector('.v-chat-open').replaceWith(field);
   field.focus();
   field.select();
   let done = false;
@@ -1186,7 +1171,7 @@ async function openChat(id) {
   if (chat.project?.folder && !await impulse.project.open(chat.project)) {
     toast('This chat\'s project folder is gone. The conversation is still here.');
   }
-  if (chat.mode) setChatMode(chat.mode);
+  if (chat.mode) setChatMode(chat.mode === 'learn' ? 'learn' : 'build');
   renderFolder();
   await loadProjectFiles();
   renderChats();
@@ -1214,13 +1199,12 @@ function openSearch(anchor) {
   const results = h('div', { role: 'listbox' });
   const actions = [
     { label: 'New chat', icon: ICON.plus, run: () => newChat() },
-    { label: 'Open the IDE', icon: ICON.ide, run: () => setMode('ide') },
     { label: 'Libraries', icon: ICON.library, run: () => openLibraries({ impulse }) },
     { label: 'Files', icon: ICON.folder, run: () => bench.open('files') },
     { label: 'Examples', icon: ICON.examples, run: () => openExamples() },
     { label: 'Serial monitor', icon: ICON.terminal, run: () => bench.open('serial') },
     { label: 'Simulator', icon: ICON.sim, run: () => bench.open('sim') },
-    { label: 'Credits and plans', icon: ICON.bolt, run: () => account.openPlans() },
+    { label: 'Get more credits', icon: ICON.bolt, run: () => account.openMoreCredits() },
   ];
   const render = () => {
     const q = box.value.trim().toLowerCase();
@@ -1277,7 +1261,6 @@ function wire() {
       stop();
     }
   });
-  modeChip.addEventListener('click', () => openModeMenu(modeChip));
   plusButton.addEventListener('click', () => openPlusMenu(plusButton));
   boardChip.addEventListener('click', () => openBoardMenu(boardChip));
   uploadButton.addEventListener('click', () => boardAction('upload'));
@@ -1286,8 +1269,6 @@ function wire() {
   creditsButton.addEventListener('click', () => (account.status.signedIn ? account.creditsPopover(creditsButton) : account.openSignIn()));
   meButton.addEventListener('click', () => account.accountMenu(meButton));
   settingsButton.addEventListener('click', () => openSettingsMenu(settingsButton));
-  switchChat.addEventListener('click', () => setMode('vibe'));
-  switchIde.addEventListener('click', () => setMode('ide'));
   serialButton.addEventListener('click', () => bench.toggle('serial'));
   simButton.addEventListener('click', () => bench.toggle('sim'));
 
@@ -1305,11 +1286,11 @@ function wire() {
   });
   new ResizeObserver(() => updateFieldFocus()).observe(stage);
 
-  // Keyboard: ⌘K search, ⌘⇧I the IDE, ⌘N a new chat (in chat mode).
+  // Keyboard: ⌘K search (the app menu has the other shortcuts).
   window.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
-    if (e.key.toLowerCase() === 'k' && !e.shiftKey && shellMode() === 'vibe') {
+    if (e.key.toLowerCase() === 'k' && !e.shiftKey) {
       e.preventDefault();
       openSearch(side.querySelectorAll('.v-side-action')[1]);
     }
@@ -1326,10 +1307,10 @@ function wire() {
   window.addEventListener('impulse:update-status', onUpdateStatus);
   impulse.serial.onState((s) => { serialDot.hidden = !s.connected; });
 
-  // Messages the IDE raises (a board plugged in, an update ready…) show as this view's toast.
+  // Messages the rest of the app raises (a board plugged in, an update ready…) show as this view's toast.
   window.addEventListener('impulse:notify', (e) => {
     const n = e.detail || {};
-    if (shellMode() !== 'vibe' || !(n.message || n.title)) return;
+    if (!(n.message || n.title)) return;
     toast(n.message || n.title, { duration: n.duration > 0 ? Math.min(n.duration, 8000) : 3200 });
   });
 
@@ -1359,8 +1340,6 @@ export async function startChatMode() {
   bench = createBench({ host: root, impulse, onChange: onBenchChange });
 
   impulse.shell = {
-    get mode() { return shellMode(); },
-    setMode,
     newChat: () => newChat(),
     openFolder: (path) => openExistingFolder(path),
     openBench: (tab) => bench.open(tab),
@@ -1368,40 +1347,28 @@ export async function startChatMode() {
     closeBench: () => bench.hide(),
     focusComposer: () => input.focus(),
     boardAction,
-  };
-  // The IDE's chat panel writes into the same chats.
-  impulse.chatLog = {
-    get busy() { return busy; },
-    user: (text, meta = {}) => {
-      chats.begin(text);
-      chats.add({ role: 'user', text, snapshot: meta.snapshot || null });
-      chats.set({ status: 'working', mode: meta.mode || mode });
-      renderChats();
-    },
-    assistant: (result, meta = {}) => {
-      chats.add({ role: 'assistant', ok: !!result.ok, stopped: !!result.stopped, code: result.code || null, text: String(result.content || ''), mode: meta.mode || mode, model: 'Impulse AI' });
-      chats.set({ status: result.ok ? 'ok' : result.stopped ? 'stopped' : 'error' });
-      renderChats();
-    },
-    startNew: () => newChat({ keepProject: true }),
+    openExamples,
+    openLibraries: () => openLibraries({ impulse }),
   };
   impulse.account = account;
 
   wire();
   api.arduino?.onBuildEvent?.(onBuildEvent);
   api.ui?.onConfirmUpload?.(askUpload);
+  api.ui?.onShowParts?.((wanted) => {
+    bench.open('sim');
+    return impulse.sim.showParts(wanted);
+  });
   let side0 = 'open';
   try { side0 = localStorage.getItem(SIDE_KEY) || 'open'; } catch { /* no storage */ }
   setSide(side0 !== 'closed');
-  setChatMode(impulse.ai.info().mode === 'plan' || impulse.ai.info().mode === 'debug' ? impulse.ai.info().mode : 'agent');
+  setChatMode(impulse.ai.info().mode);
   renderBoard();
   renderFolder();
   renderAccount();
   renderCredits();
 
-  let saved = 'vibe';
-  try { saved = localStorage.getItem(SHELL_KEY) || 'vibe'; } catch { /* no storage */ }
-  setMode(saved, { save: false });
+  requestAnimationFrame(() => input.focus({ preventScroll: true }));
 
   await Promise.all([chats.load(), account.load()]);
   renderChats();
@@ -1410,7 +1377,6 @@ export async function startChatMode() {
   charField = new CharField(field);
   if (!chats.current.messages.length) {
     await charField.start();
-    if (shellMode() !== 'vibe') charField.pause();
     requestAnimationFrame(() => {
       field.setAttribute('data-on', '');
       updateFieldFocus();

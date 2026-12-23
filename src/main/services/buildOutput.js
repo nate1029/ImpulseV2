@@ -90,7 +90,8 @@ function stageOf(line) {
 // "(12 %)" count; a bare percentage elsewhere (a warning text) does not.
 const PROGRESS_PATTERNS = [
   /^(?:Writing|Reading) \|[#\s]*\| (\d{1,3})%/, // avrdude
-  /^Writing at 0x[0-9a-fA-F]+\.\.\. \((\d{1,3}) %\)/, // esptool
+  /^Writing at 0x[0-9a-fA-F]+\.\.\. \((\d{1,3}) %\)/, // esptool 4
+  /^Writing at 0x[0-9a-fA-F]+ \[[=>\s]*\]\s*(\d{1,3})(?:\.\d+)?%/, // esptool 5
   /^Loading into Flash: \[[=\s]*\]\s*(\d{1,3})%/, // picotool
   /^\[[=\s]+\] (\d{1,3})% \(\d+\/\d+ pages\)/, // bossac
   /^(?:Download|Erase)\s+\[[=\s]*\]\s*(\d{1,3})%/, // dfu-util
@@ -104,6 +105,9 @@ const PROGRESS_PATTERNS = [
  */
 function progressOf(line) {
   const text = String(line || '').trim();
+  // avrdude draws its bar one # at a time (50 of them) and prints the number only at the end.
+  const bar = /^(?:Writing|Reading) \|\s*(#{1,50})$/.exec(text);
+  if (bar) return bar[1].length * 2;
   for (const re of PROGRESS_PATTERNS) {
     const m = re.exec(text);
     if (m) return Math.max(0, Math.min(100, Number(m[1])));

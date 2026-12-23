@@ -171,6 +171,9 @@ class ToolExecutor {
         case 'get_circuit':
           result = circuitToolResult(this.uiCallbacks?.getCircuit ? await this.uiCallbacks.getCircuit() : null);
           break;
+        case 'show_parts':
+          result = await this.executeShowParts(toolCall.arguments || {});
+          break;
         case 'get_current_state':
           result = await this.executeGetCurrentState();
           break;
@@ -1002,6 +1005,23 @@ class ToolExecutor {
     }
 
     return { success: false, error: 'Memory not available' };
+  }
+
+  /** The parts the agent will use, on the canvas before the code is written. */
+  async executeShowParts(args) {
+    const parts = (Array.isArray(args.parts) ? args.parts : []).filter((p) => typeof p === 'string' && p.trim()).slice(0, 40).map((p) => p.slice(0, 80));
+    const board = typeof args.board === 'string' ? args.board.slice(0, 120) : null;
+    const shown = this.uiCallbacks?.showParts ? await this.uiCallbacks.showParts({ parts, board, rewire: true }) : null;
+    // Nothing depends on the picture: the build goes on without it.
+    if (!shown) return { success: true, note: 'The simulator did not answer. Carry on with the code.' };
+    return {
+      success: true,
+      board: shown.board,
+      selectedBoard: shown.selectedBoard,
+      onCanvas: shown.placed,
+      ...(shown.notSimulated?.length ? { notSimulated: shown.notSimulated, note: 'Parts under notSimulated have no model in the simulator: still write the code for them, and tell the user they will not show there.' } : {}),
+      ...(shown.boardReady ? {} : { boardProblem: `${board || 'No board'} is not selected: its core may not be installed. Find it with search_boards, or ask the user to choose a board.` }),
+    };
   }
 
   // State Operations

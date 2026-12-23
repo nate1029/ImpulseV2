@@ -90,6 +90,11 @@ describe('buildOutput', () => {
       expect(progressOf('[==========                    ] 33% (123/372 pages)')).toBe(33);
       expect(progressOf('Download\t[=======                  ]  28%        73728 bytes')).toBe(28);
     });
+    it('reads esptool 5 and an avrdude bar that is still being drawn', () => {
+      expect(progressOf('Writing at 0x00010000 [====>          ]  33.3% 65536/196608 bytes...')).toBe(33);
+      expect(progressOf('Writing | ' + '#'.repeat(20))).toBe(40);
+      expect(progressOf('Writing | ')).toBeNull();
+    });
     it('does not mistake other percentages for progress', () => {
       expect(progressOf('Sketch uses 924 bytes (2%) of program storage space.')).toBeNull();
       expect(progressOf('warning: 50% of something')).toBeNull();

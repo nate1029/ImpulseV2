@@ -46,14 +46,13 @@ window.CodeMirror = CodeMirror;
 import './notifications.js';
 import './tooltips.js';
 import './validation.js';
-import './onboarding.js';
 import './accessibility.js';
 import './renderer.js';
 import './ui-shell.js';
 import { startChatMode } from './vibe/index.js';
 
 /**
- * Chat mode consumes the IDE façade (`window.impulse.board/project/editor/…`).
+ * The window consumes the façade (`window.impulse.board/project/editor/…`).
  * The façade is a side-effect of importing `./renderer.js`, which runs an
  * `Object.assign(window.impulse, { board, project, editor, … })` at module top
  * level. Load order today puts that import before this one, so the façade is
@@ -70,22 +69,35 @@ function assertImpulseReady() {
     const required = ['board', 'project', 'editor'];
     const missing = required.filter((k) => !window.impulse || typeof window.impulse[k] !== 'object');
     if (missing.length) {
-        throw new Error(`Chat mode cannot start: window.impulse.{${missing.join(', ')}} not initialised. The IDE façade must be assembled before vibe/startChatMode(). See src/renderer/main.js.`);
+        throw new Error(`Impulse cannot start: window.impulse.{${missing.join(', ')}} not initialised. The façade must be assembled before vibe/startChatMode(). See src/renderer/main.js.`);
     }
 }
 
-// Chat mode: the default view (the IDE is behind its Chat | IDE switch).
+/** The window could not start: say so with a way on, instead of an empty screen. */
+function showStartError(err) {
+    console.error('Impulse failed to start', err);
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-content:center;justify-items:start;gap:12px;padding:40px;background:#111;color:#eee;font:14px/1.5 sans-serif';
+    const title = document.createElement('h1');
+    title.style.cssText = 'margin:0;font-size:20px';
+    title.textContent = 'Impulse could not start';
+    const text = document.createElement('p');
+    text.style.margin = '0';
+    text.textContent = err?.message || String(err);
+    const again = document.createElement('button');
+    again.textContent = 'Try again';
+    again.addEventListener('click', () => window.location.reload());
+    box.append(title, text, again);
+    document.body.append(box);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     if (typeof window.electronAPI === 'undefined' || !document.querySelector('.app-container')) return;
     try {
         assertImpulseReady();
+        startChatMode().catch(showStartError);
     } catch (err) {
-        console.error(err);
-        document.documentElement.dataset.shell = 'ide';
-        return;
+        showStartError(err);
     }
-    startChatMode().catch((err) => {
-        console.error('Chat mode failed to start', err);
-        document.documentElement.dataset.shell = 'ide';
-    });
 });

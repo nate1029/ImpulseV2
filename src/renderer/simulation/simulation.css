@@ -106,6 +106,8 @@
   pointer-events: none;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
 }
+/* A black wire on the dark canvas would not be seen. */
+[data-theme="dark"] .sim-wire[stroke="#2b2b2e"] { stroke: #73777f; }
 .sim-wire-hit {
   fill: none;
   stroke: transparent;
@@ -266,9 +268,6 @@
   animation: sim-pulse 1s ease-in-out infinite;
 }
 #simStopBtn:hover { color: var(--ds-danger); background: color-mix(in srgb, var(--ds-danger) 14%, transparent); }
-.sim-tb-btn.working { background: var(--ds-active); color: var(--ds-text); }
-.sim-tb-btn.working svg { animation: sim-spin 1.4s linear infinite; }
-#simAgentBtn.working svg { animation: sim-pulse 1s ease-in-out infinite; }
 
 .sim-board-chip {
   display: inline-flex;

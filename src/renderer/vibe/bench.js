@@ -1,8 +1,8 @@
-// The side panel in chat mode: the simulator (the same live circuit as the
-// IDE's, moved in while shown), the serial monitor, and the code (a second
-// editor on the same document as the IDE's, so edits show in both).
+// The side panel: the simulator (the live circuit, moved in while shown), the
+// serial monitor and plotter, the code (a second editor on the app's own
+// document, so edits show in both) and the project's files.
 
-import { fill, h, icon, led, toast } from './dom.js';
+import { fill, h, icon, led, SHOW_IN_FOLDER, toast } from './dom.js';
 import { ICON } from './icons.js';
 import { askText, confirmAsk } from './ask.js';
 
@@ -33,6 +33,7 @@ export function createBench({ host, impulse, onChange }) {
   const serialText = h('span', { text: 'Not connected' });
   const baud = h('select', { class: 'v-select', 'aria-label': 'Baud rate' }, BAUDS.map((b) => h('option', { value: String(b), text: String(b) })));
   const connectBtn = h('button', { type: 'button', class: 'v-btn', text: 'Connect' });
+  const plotBtn = h('button', { type: 'button', class: 'v-btn', 'aria-pressed': 'false', title: 'Draw the numbers the board prints', text: 'Plot' });
   const clearBtn = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Clear the output', title: 'Clear the output', html: ICON.trash });
   const out = h('div', { class: 'v-serial-out', role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Serial output' });
   const empty = h('div', { class: 'v-serial-empty', text: 'Connect a board to see what it prints. Lines from the simulator show here too while it runs.' });
@@ -93,39 +94,49 @@ export function createBench({ host, impulse, onChange }) {
   // What the board printed before this pane existed.
   impulse.serial.history(500).then(lines).catch(() => {});
 
+  const serialLog = h('div', { class: 'v-serial-body' }, empty, out);
+  const plotPane = h('div', { class: 'v-serial-body v-plot', hidden: true });
+  function plot(on) {
+    plotBtn.setAttribute('aria-pressed', String(on));
+    serialLog.hidden = on;
+    plotPane.hidden = !on;
+    impulse.serial.plotInto(on ? plotPane : null);
+  }
+  plotBtn.addEventListener('click', () => plot(plotPane.hidden));
+
   const serialPane = h('div', { class: 'v-pane', id: 'vPane-serial', role: 'tabpanel', 'aria-labelledby': 'vTab-serial', hidden: true },
-    h('div', { class: 'v-serial-bar' }, h('span', { class: 'v-serial-status' }, serialLed, serialText), baud, connectBtn, clearBtn),
-    h('div', { style: 'flex:1;min-height:0;display:flex;flex-direction:column' }, empty, out),
+    h('div', { class: 'v-serial-bar' }, h('span', { class: 'v-serial-status' }, serialLed, serialText), baud, connectBtn, plotBtn, clearBtn),
+    serialLog, plotPane,
     sendForm);
 
   // ── Simulator ──────────────────────────────────────────────────────────
-  const simPane = h('div', { class: 'v-pane v-pane-sim', id: 'vPane-sim', role: 'tabpanel', 'aria-labelledby': 'vTab-sim', hidden: true });
+  // What the agent is doing to the circuit, while it does it.
+  const simNow = h('div', { class: 'v-sim-status', role: 'status', hidden: true }, led('amber', { pulse: true }), h('span'));
+  const simPane = h('div', { class: 'v-pane v-pane-sim', id: 'vPane-sim', role: 'tabpanel', 'aria-labelledby': 'vTab-sim', hidden: true }, simNow);
 
   // ── Code ───────────────────────────────────────────────────────────────
   const codeName = h('span', { text: '' });
   const codeSlot = h('div', { class: 'v-code-slot' });
   const codeEmpty = h('div', { class: 'v-code-empty', text: 'No code yet. Ask Impulse to build something and the sketch shows up here.' });
-  const openInIde = h('button', { type: 'button', class: 'v-btn ghost', text: 'Open in IDE', onclick: () => impulse.shell.setMode('ide') });
   const codePane = h('div', { class: 'v-pane', id: 'vPane-code', role: 'tabpanel', 'aria-labelledby': 'vTab-code', hidden: true },
-    h('div', { class: 'v-code-head' }, icon(ICON.file), codeName, openInIde), codeEmpty, codeSlot);
+    h('div', { class: 'v-code-head' }, icon(ICON.file), codeName), codeEmpty, codeSlot);
 
   function syncCode() {
     const file = impulse.editor.currentFile();
     codeName.textContent = file ? file.split(/[/\\]/).pop() : '';
     codeEmpty.hidden = !!file;
     codeSlot.hidden = !file;
-    openInIde.hidden = !file;
     if (file && !codeEditor) codeEditor = impulse.editor.createLinked(codeSlot);
     if (codeEditor) requestAnimationFrame(() => codeEditor.refresh());
   }
 
   // ── Files ──────────────────────────────────────────────────────────────
   // The project's files, with the things every editor has: open, rename, add,
-  // delete (to the Trash). No trip through the IDE for any of it.
+  // delete (to the Trash).
   const fileList = h('div', { class: 'v-files' });
   const filesEmpty = h('div', { class: 'v-code-empty', text: 'No project yet. Ask Impulse to build something and its files show up here.' });
   const newFileBtn = h('button', { type: 'button', class: 'v-btn', 'aria-label': 'New file' }, icon(ICON.plus), 'New file');
-  const revealBtn = h('button', { type: 'button', class: 'v-btn ghost', text: 'Show in Finder' });
+  const revealBtn = h('button', { type: 'button', class: 'v-btn ghost', text: SHOW_IN_FOLDER });
   const filesPane = h('div', { class: 'v-pane', id: 'vPane-files', role: 'tabpanel', 'aria-labelledby': 'vTab-files', hidden: true },
     h('div', { class: 'v-files-head' }, h('span', { class: 'v-files-folder' }), h('span', { class: 'v-spacer' }), newFileBtn, revealBtn),
     filesEmpty, fileList);
@@ -260,6 +271,7 @@ export function createBench({ host, impulse, onChange }) {
     codePane.hidden = id !== 'code';
     filesPane.hidden = id !== 'files';
     if (id === 'sim') impulse.sim.mountInto(simPane);
+    if (id !== 'serial' && !plotPane.hidden) plot(false);
     if (id === 'serial') {
       syncSerial();
       requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
@@ -272,6 +284,7 @@ export function createBench({ host, impulse, onChange }) {
   function hide() {
     el.hidden = true;
     tab = null;
+    if (!plotPane.hidden) plot(false);
     impulse.sim.restore();
     onChange?.(null);
   }
@@ -290,15 +303,10 @@ export function createBench({ host, impulse, onChange }) {
       if (tab === 'code') syncCode();
       if (tab === 'files') syncFiles();
     },
-    /** Leaving chat mode: hand the simulator back to the IDE. */
-    release() {
-      impulse.sim.restore();
-    },
-    /** Back in chat mode. */
-    reclaim() {
-      if (tab === 'sim') impulse.sim.mountInto(simPane);
-      if (tab === 'code') syncCode();
-      if (tab === 'files') syncFiles();
+    /** A line over the simulator saying what the agent is doing ('' hides it). */
+    simStatus(text) {
+      simNow.lastChild.textContent = text;
+      simNow.hidden = !text;
     },
   };
 }

@@ -6,6 +6,7 @@ const path = require('path');
 
 const read = (p) => fs.readFileSync(p, 'utf8');
 const mainJs = read(path.join(__dirname, '../main.js'));
+const updaterJs = read(path.join(__dirname, '../ipc/updaterHandlers.js'));
 const preloadJs = read(path.join(__dirname, '../preload.js'));
 const rendererJs = read(path.join(__dirname, '../../renderer/renderer.js'));
 
@@ -16,9 +17,10 @@ describe('P0.1: updater handlers register exactly once', () => {
   // partial registration left the catch path registering three more, crashing
   // Electron with "Attempted to register a second handler for 'updater:…'".
   for (const channel of ['updater:check', 'updater:download', 'updater:install']) {
-    it(`main.js registers '${channel}' exactly once`, () => {
+    it(`'${channel}' is registered exactly once`, () => {
       const re = new RegExp(`ipcMain\\.handle\\(['"\`]${channel}['"\`]`, 'g');
-      expect(countMatches(mainJs, re)).toBe(1);
+      expect(countMatches(updaterJs, re)).toBe(1);
+      expect(countMatches(mainJs, re)).toBe(0);
     });
   }
 
@@ -27,7 +29,7 @@ describe('P0.1: updater handlers register exactly once', () => {
     // inside the try can never leave half-registered state behind.
     const tryStart = mainJs.indexOf('const AutoUpdaterService = require');
     const catchEnd = mainJs.indexOf('}', mainJs.indexOf('updaterService = null;', tryStart));
-    const firstHandle = mainJs.indexOf("ipcMain.handle('updater:check'");
+    const firstHandle = mainJs.indexOf('registerAllIpc(ipcMain', tryStart);
     expect(tryStart).toBeGreaterThan(-1);
     expect(catchEnd).toBeGreaterThan(-1);
     expect(firstHandle).toBeGreaterThan(catchEnd);

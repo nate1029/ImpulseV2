@@ -1,8 +1,8 @@
 /**
- * The signed-in Impulse account on this computer: sign-in (email + password
- * with an emailed code, or Google/GitHub through the browser), the session
- * token (encrypted with the OS keychain via safeStorage), and the account's
- * plan and credits from Impulse Cloud. The renderer only ever sees status(),
+ * The signed-in Impulse account on this computer: sign-in with Google or
+ * GitHub in the browser (Supabase Auth, OAuth with PKCE), the session (encrypted
+ * with the OS keychain via safeStorage), and the account's plan and credits
+ * from Impulse Cloud. The renderer only ever sees status(),
  * never the token.
  * @module main/services/cloud/account
  */
@@ -14,11 +14,12 @@ const crypto = require('crypto');
 const { listenForCode } = require('./loopback');
 
 const TIMEOUT_MS = 15000;
+/** A turn of the agent can take minutes: it starts with a token good for longer than that. */
+const FRESH_FOR_S = 10 * 60;
 
 function friendly(data, status) {
   if (status === 429) return 'Too many tries. Wait a minute and try again.';
   const msg = data?.error_description || data?.msg || data?.message || data?.error?.message || '';
-  if (msg.includes('Invalid') || msg.includes('invalid') || msg.includes('expired')) return 'That code isn\'t right or has expired.';
   if (msg.includes('banned') || msg.includes('suspended')) return 'This account is suspended.';
   return msg || 'Something went wrong. Try again.';
 }
@@ -115,7 +116,7 @@ class CloudAccount extends EventEmitter {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       let data = null;
-      try { data = await res.json(); } catch {}
+      try { data = await res.json(); } catch { /* an empty or non-JSON answer */ }
       return { ok: res.ok, status: res.status, data, headers: res.headers, error: res.ok ? null : friendly(data, res.status) };
     };
     let result;
@@ -142,22 +143,55 @@ class CloudAccount extends EventEmitter {
     this._refreshTimer.unref?.();
   }
 
+  /** Ask Supabase for a session: a sign-in's code (pkce), or the next one (refresh_token). */
+  async _token(grantType, body) {
+    const supabase = (await this.config())?.supabase;
+    if (!supabase?.url) return { ok: false, status: 0, error: 'Can\'t reach Impulse. Check your internet connection.' };
+    try {
+      const res = await this.fetch(`${supabase.url}/auth/v1/token?grant_type=${grantType}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: supabase.anonKey },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.access_token) return { ok: false, status: res.status, error: friendly(data, res.status) };
+      return {
+        ok: true,
+        status: res.status,
+        session: {
+          access_token: data.access_token,
+          refresh_token: data.refresh_token,
+          expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
+        },
+      };
+    } catch {
+      return { ok: false, status: 0, error: 'Can\'t reach Impulse. Check your internet connection.' };
+    }
+  }
+
   async _doRefresh() {
     if (!this.session?.refresh_token) return;
-    if (this._refreshing) return this._refreshing;
-    this._refreshing = (async () => {
-      const res = await this.request('POST', '/auth/v1/token?grant_type=refresh_token',
-        { body: { refresh_token: this.session.refresh_token }, auth: false });
-      if (res.ok && res.data?.access_token) {
-        this.session = { ...this.session, ...res.data };
+    this._refreshing ??= (async () => {
+      const before = this.session;
+      const res = await this._token('refresh_token', { refresh_token: before.refresh_token });
+      // Signed out, or in as someone else, while this was on its way.
+      if (this.session !== before) return;
+      if (res.ok) {
+        this.session = res.session;
         this.persist();
         this._scheduleRefresh();
-      } else if (res.status === 400 || res.status === 401) {
+      } else if (res.status === 400 || res.status === 401 || res.status === 403) {
         this.setSession(null);
         this.changed();
       }
     })().finally(() => { this._refreshing = null; });
-    return this._refreshing;
+    await this._refreshing;
+  }
+
+  /** Before work that uses the token: replace it when it is about to run out (the computer slept, say). */
+  async ensureFresh() {
+    if (this.session?.expires_at && this.session.expires_at - Date.now() / 1000 < FRESH_FOR_S) await this._doRefresh();
   }
 
   // ── learning from fixes ──────────────────────────────────────────────────
@@ -218,7 +252,7 @@ class CloudAccount extends EventEmitter {
 
   /** Sign-in methods the server offers (cached). */
   async config() {
-    if (this.serverConfig) return this.serverConfig;
+    if (this.serverConfig?.supabase) return this.serverConfig;
     const res = await this.request('GET', '/v1/config', { auth: false });
     if (res.ok) {
       this.serverConfig = res.data;
@@ -256,64 +290,20 @@ class CloudAccount extends EventEmitter {
     return { ok: true, status: this.status() };
   }
 
-  // ── email (passwordless OTP via Supabase) ───────────────────────────────
-
-  async signInEmail(email) {
-    const supabase = (await this.config())?.supabase || this.serverConfig?.supabase;
-    if (!supabase?.url) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };
-    try {
-      const res = await this.fetch(`${supabase.url}/auth/v1/otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', apikey: supabase.anonKey },
-        body: JSON.stringify({ email }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        return { ok: false, error: friendly(data, res.status) };
-      }
-      return { ok: true, needsVerification: true, email };
-    } catch {
-      return { ok: false, error: 'Can\'t reach Impulse. Check your internet connection.' };
-    }
-  }
-
-  async verifyEmail(email, otp) {
-    const supabase = (await this.config())?.supabase || this.serverConfig?.supabase;
-    if (!supabase?.url) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };
-    try {
-      const res = await this.fetch(`${supabase.url}/auth/v1/verify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', apikey: supabase.anonKey },
-        body: JSON.stringify({ email, token: otp, type: 'email' }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        return { ok: false, error: friendly(data, res.status) };
-      }
-      const data = await res.json();
-      return this.adopt({
-        access_token: data.access_token,
-        refresh_token: data.refresh_token,
-        expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
-      });
-    } catch {
-      return { ok: false, error: 'Can\'t reach Impulse. Check your internet connection.' };
-    }
-  }
-
-  async resendCode(email) {
-    return this.signInEmail(email);
-  }
-
   // ── Google / GitHub through the browser ──────────────────────────────────
 
   async signInWithProvider(provider) {
     if (!['google', 'github'].includes(provider)) return { ok: false, error: 'Unknown sign-in method.' };
     if (!this.baseURL) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };
     this.cancelSignIn();
+    const supabase = (await this.config())?.supabase;
+    if (!supabase?.url || !supabase.anonKey) {
+      return { ok: false, error: this.serverConfig ? 'Sign-in isn\'t open yet. You can use your own key meanwhile.' : 'Can\'t reach Impulse. Check your internet connection and try again.' };
+    }
     const state = crypto.randomBytes(16).toString('base64url');
+    // PKCE: the browser brings back a one-time code that only this app's
+    // verifier can redeem, so no token ever passes through an address bar.
+    const verifier = crypto.randomBytes(32).toString('base64url');
     let listener;
     try {
       listener = await listenForCode({ state });
@@ -323,22 +313,22 @@ class CloudAccount extends EventEmitter {
     const pending = { provider, listener };
     this.pendingSignIn = pending;
     this.changed();
-    const done = (status) => `${this.baseURL}/desktop/done/?status=${status}`;
     try {
-      await this.openExternal(`${this.baseURL}/sign-in/?${new URLSearchParams({ desktop: '1', provider, port: String(listener.port), state })}`);
+      await this.openExternal(`${supabase.url}/auth/v1/authorize?${new URLSearchParams({
+        provider,
+        redirect_to: `http://127.0.0.1:${listener.port}/callback?state=${state}`,
+        code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 's256',
+      })}`);
       const { params, finish } = await listener.code;
-      const accessToken = params.get('access_token');
-      if (!accessToken) {
-        finish(done('error'));
-        return { ok: false, error: 'The sign-in didn\'t finish. Try again.' };
+      const code = params.get('code');
+      if (!code) {
+        finish(false);
+        return { ok: false, error: params.get('error_description') || 'The sign-in didn\'t finish. Try again.' };
       }
-      const session = {
-        access_token: accessToken,
-        refresh_token: params.get('refresh_token') || '',
-        expires_at: Number(params.get('expires_at')) || Math.floor(Date.now() / 1000) + 3600,
-      };
-      const result = await this.adopt(session);
-      finish(done(result.ok ? 'ok' : 'error'));
+      const res = await this._token('pkce', { auth_code: code, code_verifier: verifier });
+      const result = res.ok ? await this.adopt(res.session) : { ok: false, error: res.error };
+      finish(result.ok);
       return result;
     } catch (error) {
       if (error?.code === 'cancelled') return { ok: false, cancelled: true };
@@ -382,11 +372,6 @@ class CloudAccount extends EventEmitter {
     return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error };
   }
 
-  async plans() {
-    const res = await this.request('GET', '/v1/plans');
-    return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error };
-  }
-
   async models() {
     const res = await this.request('GET', '/v1/models');
     return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error };
@@ -398,8 +383,9 @@ class CloudAccount extends EventEmitter {
     return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error, status: res.status };
   }
 
-  async requestUpgrade(plan, note) {
-    const res = await this.request('POST', '/v1/upgrade-request', { body: { plan, note } });
+  /** A message to the Impulse team; it shows up in the admin console. */
+  async askForCredits(note) {
+    const res = await this.request('POST', '/v1/upgrade-request', { body: { plan: 'credits', note } });
     return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error };
   }
 }

@@ -81,18 +81,14 @@ try {
   await sleep(1500);
   if (!ready) problems.push('UI did not finish initialising (status bar / AI panel missing)');
 
-  // Chat mode is the default view: its empty state, every menu, the account
+  // The start screen, every menu, the account
   // (this build has no cloud address, so it explains local mode), the side
-  // panel's three tabs, then the switch to the IDE for the rest.
+  // panel's three tabs.
   const esc = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); !document.querySelector('.v-pop, .v-overlay')`;
   const chatSteps = [
-    [`document.documentElement.dataset.shell`, 'vibe'],
     [`!document.querySelector('.v-empty').hidden && document.querySelectorAll('.v-launch-row').length >= 3 && !!document.querySelector('.v-field')`, true],
-    [`document.querySelector('.v-chip[title=Mode]').click(); !!document.querySelector('.v-pop [role=menu] .v-item')`, true],
-    [esc, true],
-    [`document.querySelector('.v-chip[title=Mode]').click(); document.querySelectorAll('.v-pop [role=menuitemradio]').length`, 3],
-    [esc, true],
-    [`document.querySelector('.v-icon-btn[aria-label="More tools"]').click(); !!document.querySelector('.v-pop [role=menu]')`, true],
+    [`document.querySelectorAll('.v-composer .v-switch button').length`, 2],
+    [`document.querySelector('.v-icon-btn[aria-label="Add to your project"]').click(); !!document.querySelector('.v-pop [role=menu]')`, true],
     [esc, true],
     [`document.querySelector('.v-board-chip').click(); !!document.querySelector('.v-pop [role=menu]')`, true],
     [esc, true],
@@ -109,30 +105,11 @@ try {
     [`document.getElementById('vTab-serial').click(); !document.getElementById('vPane-serial').hidden`, true],
     [`document.getElementById('vTab-code').click(); !document.getElementById('vPane-code').hidden`, true],
     [`document.querySelector('.v-bench-head .v-icon-btn[aria-label="Close the panel"]').click(); document.querySelector('.v-bench').hidden && !!document.querySelector('#simView #simPanel')`, true],
-    [`window.impulse.shell.setMode('ide'); document.documentElement.dataset.shell`, 'ide'],
   ];
   for (const [step, expected] of chatSteps) {
     const got = await evaluate(step);
     if (got !== expected) problems.push(`chat mode step returned ${JSON.stringify(got)} (expected ${JSON.stringify(expected)}): ${step.slice(0, 120)}`);
     await sleep(300);
-  }
-
-  const steps = [
-    ...['explorer', 'boards', 'libraries', 'debug', 'search', 'serial', 'simulate', 'explorer']
-      .map(p => `document.querySelector('.activity-icon[data-panel="${p}"]')?.click()`),
-    ...['console', 'serial', 'plotter', 'problems', 'tests', 'playground', 'console']
-      .map(t => `document.querySelector('.output-tab[data-tab="${t}"]')?.click()`),
-    `document.getElementById('aiAgentTab').click()`,
-    `document.querySelector('.ai-starter')?.click()`,
-    `document.getElementById('aiAgentTab').click()`,
-    `document.getElementById('themeToggleBtn').click()`,
-    `document.getElementById('themeToggleBtn').click()`,
-    `document.getElementById('boardPortDropdown').click()`,
-    `document.body.click()`,
-  ];
-  for (const step of steps) {
-    await evaluate(step);
-    await sleep(250);
   }
 
   // Simulator: part picker, examples gallery, inspector, board switching,
@@ -160,9 +137,6 @@ try {
     if (got !== expected) problems.push(`simulator step returned ${JSON.stringify(got)} (expected ${JSON.stringify(expected)}): ${step.slice(0, 120)}`);
     await sleep(350);
   }
-  // And back to chat mode, with the simulator returned to the IDE.
-  const back = await evaluate(`window.impulse.shell.setMode('vibe'); document.documentElement.dataset.shell === 'vibe' && !document.querySelector('.v-empty').hidden && !!document.querySelector('#simView #simPanel')`);
-  if (back !== true) problems.push('switching back to chat mode did not show the empty state with the simulator back in the IDE');
   ws.close();
   if (/Uncaught|TypeError|ReferenceError/.test(mainOutput)) problems.push(`main process: ${mainOutput.split('\n').find(l => /Uncaught|TypeError|ReferenceError/.test(l))}`);
   exitCode = problems.length ? 1 : 0;

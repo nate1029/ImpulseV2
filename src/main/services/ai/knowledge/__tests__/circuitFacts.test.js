@@ -59,6 +59,6 @@ describe('circuitFacts', () => {
   it('answers the tool with the full wiring, or with advice to draw it', () => {
     expect(circuitToolResult(normalizeCircuit(RAW))).toMatchObject({ hasCircuit: true, board: 'Arduino Uno', wiring: RAW.lines, changedBy: 'user' });
     expect(circuitToolResult(null)).toMatchObject({ hasCircuit: false });
-    expect(circuitToolResult(null).note).toMatch(/draw it in the simulator/);
+    expect(circuitToolResult(null).note).toMatch(/ask the user what is connected/);
   });
 });

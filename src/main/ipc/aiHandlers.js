@@ -5,7 +5,6 @@
 
 const AIAgent = require('../services/ai/agent');
 const { generateCircuit } = require('../services/ai/circuitGenerator');
-const { verifyExecution } = require('../services/ai/agentVerify');
 const { parseOrDefault, schemas } = require('./schemas');
 const { withDebugLog } = require('../utils/logger');
 const { vendorOf, mask } = require('../services/ai/ownKey');
@@ -78,23 +77,13 @@ function register(ipcMain, ctx) {
       code: typeof sketchCode === 'string' ? sketchCode : '',
       board: options?.board,
       catalog: options?.catalog,
+      parts: options?.parts,
     }, { success: false, error: 'Invalid sketch code' });
     if (!parsed.ok) return parsed.defaultResult;
     try {
-      return await generateCircuit(aiAgent, parsed.data.code, { board: parsed.data.board, catalog: parsed.data.catalog });
+      return await generateCircuit(aiAgent, parsed.data.code, { board: parsed.data.board, catalog: parsed.data.catalog, parts: parsed.data.parts });
     } catch (error) {
       return { success: false, error: error?.message ?? 'Circuit generation failed' };
-    }
-  }));
-
-  ipcMain.handle('ai:verify-execution', withDebugLog('ai:verify-execution', async (event, obs) => {
-    if (!obs || typeof obs !== 'object' || typeof obs.code !== 'string' || obs.code.length > 200000) {
-      return { success: false, error: 'Invalid observation payload' };
-    }
-    try {
-      return await verifyExecution(aiAgent, obs);
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Verify failed' };
     }
   }));
 
@@ -102,12 +91,13 @@ function register(ipcMain, ctx) {
   let running = null;
 
   ipcMain.handle('ai:process-query', withDebugLog('ai:process-query', async (event, query, context, mode) => {
-    const parsed = parseOrDefault(schemas.aiProcessQuery, { query: query ?? '', context: context ?? {}, mode: mode ?? 'agent' }, defaultFail);
+    const parsed = parseOrDefault(schemas.aiProcessQuery, { query: query ?? '', context: context ?? {}, mode: mode ?? 'build' }, defaultFail);
     if (!parsed.ok) return parsed.defaultResult;
     const turn = new AbortController();
     running?.abort();
     running = turn;
     try {
+      if (!aiAgent.ownKey) await cloudAccount.ensureFresh();
       const ctx = parsed.data.context || {};
       // The sketch's other files, so the model knows they exist without asking.
       const projectList = projectFiles ? await projectFiles.list().catch(() => []) : [];
@@ -124,7 +114,7 @@ function register(ipcMain, ctx) {
         projectFiles: projectList.slice(0, 40).map((f) => f.file),
         openFile: projectList.find((f) => f.open)?.file || null,
       };
-      const effectiveMode = ['plan', 'ask', 'debug'].includes(parsed.data.mode) ? parsed.data.mode : 'agent';
+      const effectiveMode = parsed.data.mode === 'learn' ? 'learn' : 'agent';
       // Each step goes to the chat as it happens (the orb's label).
       const onStep = (step) => { if (!event.sender.isDestroyed()) event.sender.send('ai:step', step); };
       const result = await aiAgent.processQuery(parsed.data.query, enrichedContext, effectiveMode, { onStep, signal: turn.signal });

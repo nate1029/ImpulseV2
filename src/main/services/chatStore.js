@@ -22,7 +22,8 @@ function cleanMeta(meta) {
     id: meta.id,
     title: clip(meta.title, 120) || 'New chat',
     project: project?.folder ? project : null,
-    mode: ['agent', 'plan', 'debug'].includes(meta.mode) ? meta.mode : 'agent',
+    // Chats saved before Build and Learn: Plan and Ask changed nothing, like Learn.
+    mode: ['learn', 'plan', 'ask'].includes(meta.mode) ? 'learn' : 'build',
     model: clip(meta.model, 120) || null,
     status: ['ok', 'error', 'stopped', 'working'].includes(meta.status) ? meta.status : null,
     preview: clip(meta.preview, 200),

@@ -69,9 +69,21 @@ describe('tool packs', () => {
     expect(executed).toEqual([]);
   });
 
-  it('debug mode can read, edit, compile and watch serial', () => {
-    const names = new AIAgent({}, {}, {})._getToolsForMode('debug').map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(['get_editor_code', 'edit_code', 'compile_sketch', 'serial', 'analyze_error', 'search_memory', 'record_fix']));
+  it('Build can read, show parts, edit, compile, upload and watch serial; Learn only reads', () => {
+    const names = (mode) => new AIAgent({}, {}, {})._getToolsForMode(mode).map((t) => t.name);
+    expect(names('agent')).toEqual(expect.arrayContaining(['get_editor_code', 'show_parts', 'edit_code', 'compile_sketch', 'upload_sketch', 'serial']));
+    expect(names('learn')).toEqual(expect.arrayContaining(['get_editor_code', 'get_circuit', 'read_docs']));
+    expect(names('learn').filter((n) => /^edit|^set_|replace|upload|compile|show_parts|save|load_tools/.test(n))).toEqual([]);
+  });
+
+  it('refuses a change the model asks for in Learn', async () => {
+    const { agent, executed } = agentWith([
+      { content: null, toolCalls: [{ id: '1', name: 'set_editor_code', arguments: { code: 'void setup(){}' } }] },
+      { content: 'It works like this.', toolCalls: [] },
+    ]);
+    const result = await agent.processQuery('how does it work?', { hasFileOpen: true }, 'learn');
+    expect(executed).toEqual([]);
+    expect(result.toolResults[0]).toMatchObject({ success: false, tool: 'set_editor_code' });
   });
 });
 
@@ -177,7 +189,7 @@ describe('the verify guard', () => {
       { content: null, toolCalls: [{ id: '1', name: 'edit_code', arguments: { operation: 'delete', startLine: 1 } }] },
       { content: 'done', toolCalls: [] },
     ]);
-    await c.agent.processQuery('go', { hasFileOpen: true }, 'debug');
-    expect(c.executed).toEqual(['edit_code']);
+    await c.agent.processQuery('go', { hasFileOpen: true }, 'learn');
+    expect(c.executed).toEqual([]);
   });
 });

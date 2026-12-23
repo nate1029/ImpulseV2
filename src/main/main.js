@@ -18,6 +18,16 @@ const hasAppData = (dir) => fs.existsSync(path.join(dir, 'Local Storage'));
 const explicitProfile = app.commandLine.hasSwitch('user-data-dir');
 if (!explicitProfile && !hasAppData(app.getPath('userData')) && hasAppData(legacyUserData)) app.setPath('userData', legacyUserData);
 
+// One Impulse per profile: two would write over each other's chats and fight
+// for the serial port. Starting it again brings the open window forward.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 const ArduinoService = require('./services/arduinoService');
 const { ArduinoDaemon } = require('./services/arduinoDaemon');
 const SerialMonitor = require('./services/serialMonitor');
@@ -75,9 +85,6 @@ let workspace;
 let esp32sim;
 let projectFiles;
 let ownKey;
-
-// The view on screen (chat mode or the IDE): the menu's labels follow it.
-let shellMode = 'vibe';
 
 const uiState = {
   currentBaudRate: 115200,
@@ -263,6 +270,27 @@ function sendMenuAction(action, payload) {
  * Application menu. It is the single source of keyboard shortcuts: the
  * renderer must not also bind these keys, or they fire twice.
  */
+/** Questions put to the window that it has not answered yet: request id → resolve. */
+const asked = new Map();
+const onReply = (_event, id, value) => asked.get(id)?.(value);
+ipcMain.on('ui:confirm-upload-reply', onReply);
+ipcMain.on('ui:show-parts-reply', onReply);
+
+/** Ask the window something and wait for its answer; null when it gives none in time. */
+function askWindow(channel, request, timeoutMs) {
+  if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const done = (value) => {
+      clearTimeout(timer);
+      asked.delete(request.id);
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    asked.set(request.id, done);
+    mainWindow.webContents.send(channel, request);
+  });
+}
+
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const recent = workspace ? workspace.getRecent() : [];
@@ -295,14 +323,12 @@ function buildMenu() {
     {
       label: 'File',
       submenu: [
-        { label: shellMode === 'ide' ? 'New Sketch' : 'New Chat', accelerator: 'CmdOrCtrl+N', click: () => sendMenuAction('file-new') },
-        { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => sendMenuAction('file-open') },
+        { label: 'New Chat', accelerator: 'CmdOrCtrl+N', click: () => sendMenuAction('file-new') },
         { label: 'Open Folder…', accelerator: 'CmdOrCtrl+Shift+O', click: () => sendMenuAction('file-open-folder') },
         { label: 'Open Recent', submenu: recentItems },
         { label: 'Examples', click: () => sendMenuAction('file-examples') },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenuAction('file-save') },
-        { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenuAction('file-save-as') },
         { type: 'separator' },
         ...(isMac ? [] : [
           { label: 'Preferences…', accelerator: 'Ctrl+,', click: () => sendMenuAction('file-preferences') },
@@ -341,14 +367,11 @@ function buildMenu() {
     {
       label: 'View',
       submenu: [
-        { label: shellMode === 'ide' ? 'Switch to Chat' : 'Switch to IDE', accelerator: 'CmdOrCtrl+E', click: () => sendMenuAction('view-toggle-shell') },
-        { type: 'separator' },
-        { label: 'Sketchbook', accelerator: 'CmdOrCtrl+Shift+E', click: () => sendMenuAction('view-explorer') },
-        { label: 'Source Control', accelerator: 'CmdOrCtrl+Shift+G', click: () => sendMenuAction('view-scm') },
-        { label: 'Board Manager', accelerator: 'CmdOrCtrl+Shift+B', click: () => sendMenuAction('view-boards') },
-        { label: 'Library Manager', accelerator: 'CmdOrCtrl+Shift+I', click: () => sendMenuAction('tools-manage-libs') },
-        { label: '2D Simulator', accelerator: 'CmdOrCtrl+Shift+D', click: () => sendMenuAction('view-simulator') },
-        { label: 'AI Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenuAction('view-ai') },
+        { label: 'Code', accelerator: 'CmdOrCtrl+E', click: () => sendMenuAction('view-code') },
+        { label: 'Files', accelerator: 'CmdOrCtrl+Shift+E', click: () => sendMenuAction('view-files') },
+        { label: 'Libraries', accelerator: 'CmdOrCtrl+Shift+I', click: () => sendMenuAction('tools-manage-libs') },
+        { label: 'Simulator', accelerator: 'CmdOrCtrl+Shift+D', click: () => sendMenuAction('view-simulator') },
+        { label: 'Go to the Message Box', accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenuAction('view-ai') },
         { type: 'separator' },
         { label: 'Toggle Light/Dark', click: () => sendMenuAction('view-toggle-theme') }
       ]
@@ -358,39 +381,14 @@ function buildMenu() {
       submenu: [
         { label: 'Verify/Compile', accelerator: 'CmdOrCtrl+R', click: () => sendMenuAction('sketch-verify') },
         { label: 'Upload', accelerator: 'CmdOrCtrl+U', click: () => sendMenuAction('sketch-upload') },
-        { label: 'Upload Using Programmer…', accelerator: 'CmdOrCtrl+Shift+U', click: () => sendMenuAction('sketch-upload-programmer') },
         { type: 'separator' },
-        { label: 'Run Hardware Tests', accelerator: 'CmdOrCtrl+Shift+T', click: () => sendMenuAction('sketch-run-tests') },
-        { label: 'Compare Simulator with Board…', click: () => sendMenuAction('sketch-compare-board') },
-        { type: 'separator' },
-        { label: 'Export Compiled Binary', accelerator: 'CmdOrCtrl+Alt+S', click: () => sendMenuAction('sketch-export-binary') },
-        { label: 'Show Sketch Folder', accelerator: 'CmdOrCtrl+Alt+K', click: () => sendMenuAction('sketch-show-folder') },
-        { type: 'separator' },
-        { label: 'Include Library', click: () => sendMenuAction('sketch-include-library') },
-        { label: 'Add Tab…', click: () => sendMenuAction('sketch-add-tab') },
-        { label: 'Add File…', click: () => sendMenuAction('sketch-add-file') }
-      ]
-    },
-    {
-      label: 'Debug',
-      submenu: [
-        { label: 'Start Debugging / Continue', accelerator: 'F5', click: () => sendMenuAction('debug-start') },
-        { label: 'Stop Debugging', accelerator: 'Shift+F5', click: () => sendMenuAction('debug-stop') },
-        { type: 'separator' },
-        { label: 'Step Over', accelerator: 'F10', click: () => sendMenuAction('debug-step-over') },
-        { label: 'Step Into', accelerator: 'F11', click: () => sendMenuAction('debug-step-into') },
-        { label: 'Step Out', accelerator: 'Shift+F11', click: () => sendMenuAction('debug-step-out') },
-        { label: 'Run to Cursor', accelerator: 'CmdOrCtrl+F10', click: () => sendMenuAction('debug-run-to-cursor') },
-        { type: 'separator' },
-        { label: 'Toggle Breakpoint', accelerator: 'F9', click: () => sendMenuAction('debug-toggle-breakpoint') },
-        { label: 'Remove All Breakpoints', click: () => sendMenuAction('debug-clear-breakpoints') }
+        { label: 'Show Sketch Folder', accelerator: 'CmdOrCtrl+Alt+K', click: () => sendMenuAction('sketch-show-folder') }
       ]
     },
     {
       label: 'Tools',
       submenu: [
         { label: 'Auto Format', click: () => sendMenuAction('tools-format') },
-        { label: 'Archive Sketch…', click: () => sendMenuAction('tools-archive') },
         { type: 'separator' },
         { label: 'Serial Monitor', accelerator: 'CmdOrCtrl+Shift+M', click: () => sendMenuAction('tools-serial-monitor') },
         { label: 'Serial Plotter', accelerator: 'CmdOrCtrl+Shift+L', click: () => sendMenuAction('tools-serial-plotter') },
@@ -398,10 +396,8 @@ function buildMenu() {
         { label: 'Board…', click: () => sendMenuAction('tools-board') },
         { label: 'Port…', click: () => sendMenuAction('tools-port') },
         { label: 'Board Options…', click: () => sendMenuAction('tools-board-options') },
-        { label: 'PlatformIO Environment…', click: () => sendMenuAction('tools-pio-env') },
         { label: 'Reload Board Data', click: () => sendMenuAction('tools-reload-boards') },
         { label: 'Set Up Arduino Tools…', click: () => sendMenuAction('tools-setup') },
-        { label: 'Get Board Info', click: () => sendMenuAction('tools-get-board-info') }
       ]
     },
     {
@@ -436,12 +432,10 @@ app.whenReady().then(() => {
   workspace = new WorkspaceStore();
   workspace.restore();
   workspace.on('recent-changed', () => buildMenu());
-  ipcMain.on('ui:shell-mode', (event, mode) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents) return;
-    const next = mode === 'ide' ? 'ide' : 'vibe';
-    if (next === shellMode) return;
-    shellMode = next;
-    buildMenu();
+  // Chromium stops drawing and slows timers in a window that is covered or
+  // minimised. A build would stand still until the person came back to it.
+  ipcMain.on('ui:working', (event, working) => {
+    if (!event.sender.isDestroyed()) event.sender.setBackgroundThrottling(!working);
   });
   // IMPULSE_TOOLCHAIN_ISOLATED=1 ignores system installs (testing first-run setup).
   const toolchain = new Toolchain({
@@ -558,37 +552,12 @@ app.whenReady().then(() => {
       listFiles: async () => ({ folder: projectFiles.root(), files: await projectFiles.list() }),
       confirmUpload: async ({ sketchPath, boardFQBN, port }) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false;
-        // Chat mode asks inside the conversation; a system dialog over it is
-        // the wrong shape and is easy to miss behind the window.
-        if (shellMode === 'vibe') {
-          const id = `u_${Date.now().toString(36)}`;
-          const answered = new Promise((resolve) => {
-            const onReply = (_event, replyId, allowed) => {
-              if (replyId !== id) return;
-              ipcMain.removeListener('ui:confirm-upload-reply', onReply);
-              resolve(!!allowed);
-            };
-            ipcMain.on('ui:confirm-upload-reply', onReply);
-            // The window never answered (it was reloaded): do not upload.
-            setTimeout(() => {
-              ipcMain.removeListener('ui:confirm-upload-reply', onReply);
-              resolve(false);
-            }, 120000);
-          });
-          mainWindow.webContents.send('ui:confirm-upload', { id, sketchPath, boardFQBN, port, name: path.basename(sketchPath) });
-          return answered;
-        }
-        const { response } = await dialog.showMessageBox(mainWindow, {
-          type: 'question',
-          buttons: ['Upload', 'Cancel'],
-          defaultId: 1,
-          cancelId: 1,
-          title: 'Allow upload to board?',
-          message: 'The AI agent wants to upload to your board.',
-          detail: `Sketch: ${path.basename(sketchPath)}\nBoard: ${boardFQBN}\nPort: ${port}\n\nAnything wired to the board (motors, relays, heaters) will run the new code.`
-        });
-        return response === 0;
+        const id = `u_${Date.now().toString(36)}`;
+        // No answer in two minutes (the window was reloaded): do not upload.
+        return askWindow('ui:confirm-upload', { id, sketchPath, boardFQBN, port, name: path.basename(sketchPath) }, 120000).then((allowed) => allowed === true);
       },
+      // The board and parts the agent will use, on the simulator canvas at once.
+      showParts: async (wanted) => askWindow('ui:show-parts', { id: `p_${Date.now().toString(36)}`, ...wanted }, 8000),
       getSelectedBoard: async () => uiState.selectedBoard,
       getSelectedPort: async () => uiState.selectedPort,
       getLastCompileResult: async () => uiState.lastCompileResult ?? null,

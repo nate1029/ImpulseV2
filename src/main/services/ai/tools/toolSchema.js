@@ -118,11 +118,11 @@ const TOOL_SCHEMA = {
   // Tool packs the model loads when it needs them (see TOOL_PACKS): the standing set stays small.
   LOAD_TOOLS: {
     name: 'load_tools',
-    description: 'Make more tools available for the rest of this turn. pack: "boards" (list_boards, list_ports, search_boards, get_mcu_guide: finding boards and ports, chip-level limits), "memory" (analyze_error, search_memory, record_fix: past errors and fixes), "project" (save_sketch, get_current_sketch_path), "playground" (update_playground: step-by-step hardware instructions for the user). Call it once per pack you need.',
+    description: 'Make more tools available for the rest of this turn. pack: "boards" (list_boards, list_ports, search_boards, get_mcu_guide: finding boards and ports, chip-level limits), "memory" (analyze_error, search_memory, record_fix: past errors and fixes), "project" (save_sketch, get_current_sketch_path). Call it once per pack you need.',
     parameters: {
       type: 'object',
       properties: {
-        pack: { type: 'string', enum: ['boards', 'memory', 'project', 'playground'], description: 'Which pack to load' }
+        pack: { type: 'string', enum: ['boards', 'memory', 'project'], description: 'Which pack to load' }
       },
       required: ['pack']
     }
@@ -397,10 +397,30 @@ const TOOL_SCHEMA = {
   // The circuit on the simulator canvas
   GET_CIRCUIT: {
     name: 'get_circuit',
-    description: 'The circuit wired on the simulator canvas (saved as diagram.json next to the sketch): every board pin and the parts on it, the wiring check\'s warnings, and who changed it last. Call it before writing code for hardware the user has drawn; when nothing is drawn, suggest drawing it in the simulator so you can check the wiring.',
+    description: 'The circuit wired on the simulator canvas (saved as diagram.json next to the sketch): every board pin and the parts on it, the wiring check\'s warnings, and who changed it last. Call it before writing code for hardware the user has drawn; parts shown without wires are free for you to assign pins to.',
     parameters: {
       type: 'object',
       properties: {}
+    }
+  },
+
+  SHOW_PARTS: {
+    name: 'show_parts',
+    description: 'Put the board and the parts of a build on the simulator canvas, unwired, so the user sees them at once. Call it first in any request that builds something or adds or swaps a part. The wires are drawn from your code when you finish. The result lists what is on the canvas and what the simulator has no model of.',
+    parameters: {
+      type: 'object',
+      properties: {
+        parts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Every part the build uses, one entry per part, named plainly: "DHT22", "red LED", "220 ohm resistor", "16x2 I2C LCD". Not the board, and no wires or breadboard.'
+        },
+        board: {
+          type: 'string',
+          description: 'Only when no board is selected, or the user asked for another one: the board\'s name or FQBN ("Arduino Uno", "esp32:esp32:esp32"). It becomes the selected board.'
+        }
+      },
+      required: ['parts']
     }
   },
 
@@ -432,21 +452,17 @@ const TOOL_SCHEMA = {
  */
 const CORE_TOOL_NAMES = [
   'get_current_state', 'get_editor_code', 'set_editor_code', 'edit_code', 'replace_in_code', 'search_code', 'list_files',
-  'compile_sketch', 'upload_sketch', 'serial', 'libraries', 'get_board_info', 'get_component_guide', 'get_circuit', 'load_tools',
+  'compile_sketch', 'upload_sketch', 'serial', 'libraries', 'get_board_info', 'get_component_guide', 'get_circuit', 'show_parts', 'load_tools',
 ];
 
 const TOOL_PACKS = {
   boards: ['list_boards', 'list_ports', 'search_boards', 'get_mcu_guide', 'read_docs'],
   memory: ['analyze_error', 'search_memory', 'record_fix'],
   project: ['save_sketch', 'get_current_sketch_path'],
-  playground: ['update_playground'],
 };
 
-/** Debug mode: the standing set plus the memory pack (it must read, edit, compile and watch serial to fix anything). */
-const DEBUG_TOOL_NAMES = [...CORE_TOOL_NAMES, ...TOOL_PACKS.memory];
-
-/** Plan mode reads the project and the hardware but changes nothing. */
-const PLAN_TOOL_NAMES = [
+/** Learn reads the project and the hardware but changes nothing. */
+const LEARN_TOOL_NAMES = [
   'get_editor_code', 'list_files', 'get_current_sketch_path', 'search_code', 'get_current_state', 'list_boards', 'list_ports',
   'get_board_info', 'get_mcu_guide', 'get_component_guide', 'search_boards', 'search_memory',
   'get_circuit', 'libraries', 'read_docs',
@@ -459,7 +475,7 @@ function getAllTools() {
   return Object.values(TOOL_SCHEMA);
 }
 
-/** The standing set of agent mode. */
+/** The standing set of Build. */
 function getCoreTools() {
   return CORE_TOOL_NAMES.map((n) => getTool(n)).filter(Boolean);
 }
@@ -470,17 +486,10 @@ function getPackTools(pack) {
 }
 
 /**
- * Get tools for debug mode (analysis and memory only)
+ * Get tools for Learn (read-only)
  */
-function getDebugTools() {
-  return Object.values(TOOL_SCHEMA).filter(t => DEBUG_TOOL_NAMES.includes(t.name));
-}
-
-/**
- * Get tools for plan mode (read-only)
- */
-function getPlanTools() {
-  return Object.values(TOOL_SCHEMA).filter(t => PLAN_TOOL_NAMES.includes(t.name));
+function getLearnTools() {
+  return Object.values(TOOL_SCHEMA).filter(t => LEARN_TOOL_NAMES.includes(t.name));
 }
 
 /**
@@ -547,8 +556,7 @@ function validateToolCall(toolCall) {
 module.exports = {
   TOOL_SCHEMA,
   getAllTools,
-  getDebugTools,
-  getPlanTools,
+  getLearnTools,
   getTool,
   validateToolCall,
   getCoreTools,

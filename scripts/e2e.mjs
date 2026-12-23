@@ -1,6 +1,6 @@
-// End-to-end test of the main flows in the built app (chat mode first, then
-// the IDE), plus an accessibility audit (axe-core) of the main screens in both
-// themes. Runs with a throwaway
+// End-to-end test of the main flows in the built app, plus an accessibility
+// audit (axe-core) of the main screens in both themes. The agent is a stand-in,
+// so no model is called. Runs with a throwaway
 // profile and sketchbook. Requires `npm run build:renderer`; the compile and
 // run steps need arduino-cli with the AVR core (they are skipped without it).
 // Linux CI: run under xvfb (`xvfb-run -a node scripts/e2e.mjs`).
@@ -52,7 +52,9 @@ async function assertPortFree(port) {
     process.exit(2);
   }
 }
-const args = [root, `--remote-debugging-port=${PORT}`, `--inspect=${INSPECT_PORT}`, `--user-data-dir=${profile}`];
+const args = [root, `--remote-debugging-port=${PORT}`, `--inspect=${INSPECT_PORT}`, `--user-data-dir=${profile}`,
+  // The audits wait for animations, which stand still in a window behind others.
+  '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'];
 if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu');
 // The example is written into a throwaway sketchbook, never the real one.
 // Git reads a throwaway config, so commits never use (or change) the user's own identity.
@@ -148,14 +150,12 @@ try {
   if (await evaluate(`!!document.querySelector('.setup-dialog')`)) await evaluate(`document.querySelector('.setup-dialog [data-act=later]').click()`);
   await sleep(1500);
 
-  // Chat mode is the default view. Audit it and what it opens, then move to
-  // the IDE for the rest (the welcome tour is the IDE's).
-  await waitFor(`document.documentElement.dataset.shell === 'vibe' && !!document.querySelector('.v-empty .v-launch-row')`, 10000, 'chat mode');
-  await step('chat mode is accessible (dark)', () => audit('chat mode'));
+  await waitFor(`!!document.querySelector('.v-empty .v-launch-row')`, 10000, 'the start screen');
+  await step('the start screen is accessible (dark)', () => audit('the start screen'));
 
-  await step('chat mode menus open, close and are accessible', async () => {
+  await step('the menus open, close and are accessible', async () => {
     const esc = () => evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); !document.querySelector('.v-pop, .v-overlay')`);
-    for (const [sel, what] of [['.v-chip[title=Mode]', 'mode'], ['.v-icon-btn[aria-label="More tools"]', 'tools'], ['.v-board-chip', 'board'], ['.v-folder-chip', 'folder'], ['.v-icon-btn[aria-label=Settings]', 'settings']]) {
+    for (const [sel, what] of [['.v-icon-btn[aria-label="Add to your project"]', 'add'], ['.v-board-chip', 'board'], ['.v-folder-chip', 'folder'], ['.v-icon-btn[aria-label=Settings]', 'settings']]) {
       await evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
       await waitFor(`!!document.querySelector('.v-pop [role=menu] .v-item')`, 2000, `the ${what} menu`);
       await audit(`the ${what} menu`);
@@ -168,7 +168,7 @@ try {
     await waitFor(`!!document.querySelector('.v-pop .v-item')`, 2000, 'the account menu');
     await evaluate(`document.querySelector('.v-pop .v-item').click()`);
     await waitFor(`!!document.querySelector('.v-dialog')`, 2000, 'the sign-in dialog');
-    if (!/isn't connected/.test(await evaluate(`document.querySelector('.v-dialog').textContent`))) throw new Error('the dialog should say Impulse Cloud is not connected in this build');
+    if (!/no Impulse Cloud address/.test(await evaluate(`document.querySelector('.v-dialog').textContent`))) throw new Error('the dialog should offer an own API key: this build has no cloud address');
     await audit('the sign-in dialog');
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.v-overlay')`, 2000, 'the dialog to close');
@@ -184,33 +184,25 @@ try {
     await evaluate(`document.getElementById('vTab-code').click()`);
     await waitFor(`!document.getElementById('vPane-code').hidden`, 2000, 'the code pane');
     await evaluate(`document.querySelector('.v-bench-head .v-icon-btn[aria-label="Close the panel"]').click()`);
-    await waitFor(`document.querySelector('.v-bench').hidden && !!document.querySelector('#simView #simPanel')`, 2000, 'the simulator back in the IDE');
+    await waitFor(`document.querySelector('.v-bench').hidden && !!document.querySelector('#simView #simPanel')`, 2000, 'the panel to close');
   });
 
-  await step('chat mode in the light theme is accessible', async () => {
+  await step('Build and Learn are the two modes, and the choice is remembered', async () => {
+    const modes = await evaluate(`[...document.querySelectorAll('.v-composer .v-switch button')].map(b => b.textContent.trim() + (b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true' ? '*' : '')).join()`);
+    if (modes !== 'Build*,Learn') throw new Error(`the composer shows ${modes}`);
+    await evaluate(`[...document.querySelectorAll('.v-composer .v-switch button')][1].click()`);
+    if (await evaluate(`window.impulse.ai.info().mode + ' ' + JSON.parse(localStorage.getItem('arduino-ide-ai-prefs')).mode`) !== 'learn learn') throw new Error('Learn was not kept');
+    await audit('the composer in Learn');
+    await evaluate(`[...document.querySelectorAll('.v-composer .v-switch button')][0].click()`);
+  });
+
+  await step('the start screen in the light theme is accessible', async () => {
     await evaluate(`window.impulse.theme.toggle()`);
     await waitFor(`document.documentElement.dataset.theme === 'light'`, 2000, 'the light theme');
     await sleep(300);
-    await audit('chat mode (light)');
+    await audit('the start screen (light)');
     await evaluate(`window.impulse.theme.toggle()`);
     await waitFor(`document.documentElement.dataset.theme === 'dark'`, 2000, 'the dark theme');
-  });
-
-  await evaluate(`window.impulse.shell.setMode('ide')`);
-  await waitFor(`document.documentElement.dataset.shell === 'ide'`, 2000, 'the IDE');
-  await sleep(500);
-
-  await step('main window is accessible (dark)', () => audit('the main window'));
-
-  // The first-run welcome toast fades in and out; audit it fully shown, then
-  // skip the tour so it can't sit, half faded, under a later audit.
-  await step('the welcome toast is accessible and can be skipped', async () => {
-    const toast = `document.querySelector('[data-action="start-tour"]')?.closest('.notification')`;
-    await waitFor(`!!${toast}`, 20000, 'the welcome toast');
-    await waitFor(`getComputedStyle(${toast}).opacity === '1'`, 5000, 'the toast to finish appearing');
-    await audit('the welcome toast');
-    await evaluate(`document.querySelector('[data-action="skip-tour"]').click()`);
-    await waitFor(`!${toast} && localStorage.getItem('arduino-ide-onboarding-completed') === 'true'`, 5000, 'the toast to close');
   });
 
   await step('examples gallery opens and is accessible', async () => {
@@ -250,47 +242,8 @@ try {
       await audit('the simulator with an example');
     });
 
-    await step('the debugger stops at a breakpoint, steps and shows variables', async () => {
-      const lineOf = async (text) => evaluate(`window.state.editor.getValue().split('\\n').findIndex(l => l.includes(${JSON.stringify(text)})) + 1`);
-      const bpLine = await lineOf('wasPressed = pressed;');
-      if (bpLine < 1) throw new Error('the example sketch is not in the editor');
-      await evaluate(`window.impulse.breakpoints.toggle(${bpLine})`);
-      await waitFor(`!!document.querySelector('.CodeMirror .bp-marker')`, 2000, 'the breakpoint marker');
-      await evaluate(`window.simManager.debugStart()`);
-      await waitFor(`!!window.simManager.debug && window.simManager.runner.running`, 120000, 'the debug build to start');
-      await sleep(300);
-      if (await evaluate(`window.simManager.debug.stopped`)) throw new Error('stopped before the button was pressed');
-      await evaluate(`window.simManager.engine.behaviorOf('btn1').set(true)`);
-      await waitFor(`window.simManager.debug?.stopped`, 5000, 'the breakpoint');
-      const pane = () => evaluate(`document.getElementById('simDebugPane').innerText`);
-      let text = await pane();
-      if (!text.includes(`loop() · button.ino:${bpLine}`)) throw new Error(`stopped somewhere else: ${text.slice(0, 120)}`);
-      if (!/Breakpoint/.test(text)) throw new Error('the stop reason is missing');
-      const frames = await evaluate(`[...document.querySelectorAll('#simDebugPane .dbg-frame .dbg-name')].map(n => n.textContent).join(' < ')`);
-      if (frames !== 'loop() < main()') throw new Error(`the call stack shows "${frames}"`);
-      if (!await evaluate(`!!document.querySelector('.CodeMirror .cm-debug-current')`)) throw new Error('the current line is not highlighted');
-      const row = (name) => evaluate(`(() => { const r = [...document.querySelectorAll('#simDebugPane .dbg-row')].find(r => r.querySelector('.dbg-name')?.firstChild?.textContent === ${JSON.stringify(name)}); return r ? r.querySelector('.dbg-value').textContent + (r.classList.contains('changed') ? ' (changed)' : '') : null; })()`);
-      if (await row('pressed') !== 'true') throw new Error(`local "pressed" shows ${await row('pressed')}`);
-      if (await row('wasPressed') !== 'false') throw new Error(`global "wasPressed" shows ${await row('wasPressed')}`);
-      await audit('the debugger');
-      await evaluate(`window.simManager.debugAction('stepOver')`);
-      await waitFor(`window.simManager.debug?.stopped`, 5000, 'the step');
-      if (await row('wasPressed') !== 'true (changed)') throw new Error(`after the step "wasPressed" shows ${await row('wasPressed')}`);
-      text = await pane();
-      if (!/Step/.test(text)) throw new Error('the step was not reported');
-      await evaluate(`window.simManager.debugAction('continue')`);
-      await sleep(200);
-      if (await evaluate(`window.simManager.debug.stopped`)) throw new Error('stopped again without a change');
-      await evaluate(`window.simManager.engine.behaviorOf('btn1').set(false)`);
-      await waitFor(`window.simManager.debug?.stopped`, 5000, 'the breakpoint after the release');
-      if (await row('pressed') !== 'false (changed)') throw new Error(`after the release "pressed" shows ${await row('pressed')}`);
-      await evaluate(`window.simManager.stop()`);
-      if (await evaluate(`!!document.querySelector('.CodeMirror .cm-debug-current') || !!window.simManager.debug`)) throw new Error('stopping left the debugger attached');
-      await evaluate(`window.impulse.breakpoints.toggle(${bpLine})`);
-    });
   } else {
     skipped.push('compile and run an example (arduino-cli with the AVR core is not installed)');
-    skipped.push('debug an example (arduino-cli with the AVR core is not installed)');
   }
 
   await step('saving a multi-file sketch writes each tab to its own file', async () => {
@@ -368,41 +321,41 @@ try {
     if (fs.existsSync(path.join(dir, 'extra.h'))) throw new Error('the file the agent created was not removed');
   });
 
-  await step('source control starts a repository, commits and shows a diff', async () => {
-    const dir = path.join(sketchbook, 'tabs');
-    if (await evaluate(`document.getElementById('simView')?.style.display === 'flex'`)) await evaluate(`document.querySelector('.activity-icon[data-panel="simulate"]').click()`);
-    await evaluate(`window.impulse.openSketch(${JSON.stringify(dir)}, ${JSON.stringify(path.join(dir, 'tabs.ino'))})`);
-    await evaluate(`document.querySelector('.activity-icon[data-panel="scm"]').click()`);
-    await waitFor(`/isn’t a Git repository yet/.test(document.getElementById('scmContent').textContent)`, 10000, 'the "not a repository" state');
-    await audit('the Source Control panel (no repository)');
-    await evaluate(`[...document.querySelectorAll('#scmContent button')].find(b => /Initialize repository/.test(b.textContent)).click()`);
-    await waitFor(`[...document.querySelectorAll('#scmContent .scm-path')].map(p => p.textContent).join() === '.gitignore,helper.h,tabs.ino'`, 10000, 'the new files');
-    await evaluate(`(() => { const t = document.getElementById('scmMessage'); t.value = 'First version'; t.dispatchEvent(new Event('input')); [...document.querySelectorAll('#scmContent button')].find(b => /^Commit all/.test(b.textContent)).click(); })()`);
-    await waitFor(`!!document.querySelector('.impulse-dialog input[name=email]')`, 10000, 'the name and email dialog');
-    await audit('the name and email dialog');
-    await evaluate(`(() => { const f = document.querySelector('.impulse-dialog form'); f.name.value = 'Test Person'; f.email.value = 'test@example.com'; f.requestSubmit(); })()`);
-    await waitFor(`/First version/.test(document.querySelector('#scmContent .scm-subject')?.textContent || '')`, 10000, 'the commit in the history');
-    if (!/No changes since the last commit/.test(await evaluate(`document.getElementById('scmContent').textContent`))) throw new Error('changes left after committing');
-    fs.appendFileSync(path.join(dir, 'tabs.ino'), '// changed outside\n');
-    await evaluate(`window.dispatchEvent(new Event('focus'))`);
-    await waitFor(`document.querySelector('#scmContent .scm-file.modified .scm-path')?.textContent === 'tabs.ino'`, 10000, 'the modified file');
-    await audit('the Source Control panel');
-    await evaluate(`document.querySelector('#scmContent .scm-file.modified').click()`);
-    await waitFor(`/^\\+\\/\\/ changed outside$/m.test(document.querySelector('.diff-view')?.textContent || '')`, 10000, 'the diff');
-    await audit('the diff');
-    await evaluate(`document.querySelector('.diff-dialog [data-act=done]').click()`);
-    await evaluate(`document.querySelector('.activity-icon[data-panel="explorer"]').click()`);
-  });
-
-  await step('the sidebar Debug panel lists breakpoints and is accessible', async () => {
-    if (await evaluate(`document.getElementById('simView')?.style.display === 'flex'`)) await evaluate(`document.querySelector('.activity-icon[data-panel="simulate"]').click()`);
-    await evaluate(`window.impulse.breakpoints.toggle(2)`);
-    await evaluate(`document.querySelector('.activity-icon[data-panel="debug"]').click()`);
-    await waitFor(`/:2$/.test(document.querySelector('#debugBreakpoints .debug-bp-open')?.textContent || '')`, 3000, 'the breakpoint in the Debug panel');
-    await audit('the Debug panel');
-    await evaluate(`document.querySelector('#debugBreakpoints .debug-bp-remove').click()`);
-    await waitFor(`/No breakpoints/.test(document.getElementById('debugBreakpoints').textContent)`, 3000, 'the breakpoint to be removed');
-    await evaluate(`document.querySelector('.activity-icon[data-panel="explorer"]').click()`);
+  // The first promise of the app: send a request, and the board and its parts
+  // are on the simulator at once. Wires and the run come when the code is done.
+  await step('a build shows its parts at once, then wires, checks and runs them', async () => {
+    await inMain(`(() => {
+      const { ipcMain } = process.mainModule.require('electron');
+      const answer = (channel, fn) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, fn); };
+      answer('ai:ready', async () => ({ success: true }));
+      answer('ai:process-query', (e, q, c, mode) => { global.__e2eMode = mode; e.sender.send('ai:step', { type: 'thinking' }); return new Promise((r) => { global.__e2eFinish = r; }); });
+      answer('ai:generate-circuit', async () => ({ success: true, circuit: {
+        parts: [{ type: 'wokwi-arduino-uno', id: 'uno' }, { type: 'wokwi-led', id: 'led1' }, { type: 'wokwi-resistor', id: 'resistor1', attrs: { value: '220' } }],
+        connections: [['uno:13', 'resistor1:1'], ['resistor1:2', 'led1:A'], ['led1:C', 'uno:GND.1']] } }));
+    })()`);
+    await evaluate(`window.impulse.shell.newChat()`);
+    await waitFor(`!document.querySelector('.v-empty').hidden`, 3000, 'a new chat');
+    if (hasAvrToolchain()) await evaluate(`window.impulse.board.choose('arduino:avr:uno')`);
+    const sent = Date.now();
+    await evaluate(`(() => { const f = document.querySelector('.v-composer textarea'); f.value = 'Blink a red LED'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    await waitFor(`!document.querySelector('.v-bench').hidden && window.simManager.canvas.parts.map(p => p.type).join() === 'wokwi-arduino-uno,wokwi-led'`, 5000, 'the board and the LED');
+    if (Date.now() - sent > 3000) throw new Error(`the parts took ${Date.now() - sent} ms`);
+    if (await evaluate(`window.simManager.canvas.wires.length`)) throw new Error('wired before the code was written');
+    await waitFor(`document.querySelector('.v-send')?.hasAttribute('data-busy') === true`, 3000, 'the working agent');
+    await audit('a build in progress');
+    const tool = (name, args) => evaluate(`window.electronAPI.ai.executeTool(${JSON.stringify(name)}, ${JSON.stringify(args)})`);
+    const shown = (await tool('show_parts', { parts: ['red LED', '220 ohm resistor', 'fingerprint reader'] })).data;
+    if (shown?.onCanvas?.length !== 2 || shown.notSimulated?.join() !== 'fingerprint reader') throw new Error(`show_parts: ${JSON.stringify(shown)}`);
+    await tool('set_editor_code', { code: 'void setup() { pinMode(13, OUTPUT); }\nvoid loop() { digitalWrite(13, HIGH); delay(200); digitalWrite(13, LOW); delay(200); }\n// @expect pin 13 toggles\n' });
+    await inMain(`global.__e2eFinish({ success: true, data: { response: 'It blinks.', toolResults: [{ success: true, tool: 'set_editor_code' }], usage: {} } })`);
+    await waitFor(`window.simManager.canvas.wires.length === 3`, 10000, 'the wires');
+    if (hasAvrToolchain()) {
+      await waitFor(`/Works in the simulator/.test(document.querySelector('.v-thread').textContent) && window.simManager.running`, 60000, 'the check and the running circuit');
+      await evaluate(`window.simManager.stop()`);
+    }
+    // The next chat starts clean, not with this circuit.
+    await evaluate(`window.impulse.shell.newChat()`);
+    await waitFor(`window.simManager.canvas.parts.length === 1 && !window.simManager.canvas.wires.length`, 5000, 'an empty canvas for the next chat');
   });
 
   await step('dialogs are accessible', async () => {
@@ -416,125 +369,6 @@ try {
       await audit(`the ${action} dialog`);
       await evaluate(`document.querySelector('${selector} ${close}').click()`);
     }
-  });
-
-  await step('Tools › Serial Plotter shows the plotter tab (the serial panel used to override it)', async () => {
-    await menu('tools-serial-plotter');
-    await waitFor(`document.querySelector('.output-tab[data-tab="plotter"]')?.classList.contains('active') && document.getElementById('plotterOutput')?.classList.contains('active')`, 3000, 'the plotter tab to be the active output tab');
-    // Back to where the earlier steps left things: the console tab and the explorer panel.
-    await evaluate(`document.querySelector('.output-tab[data-tab="console"]').click()`);
-    await evaluate(`document.querySelector('.activity-icon[data-panel="explorer"]').click()`);
-  });
-
-  // Real clicks, where a person would click: the pill's glow layers once
-  // swallowed them, so the field didn't focus and the menus below didn't open.
-  await step('the chat pill and the mode menu take real clicks', async () => {
-    if (!await evaluate(`window.state.aiPanelOpen`)) await evaluate(`document.getElementById('aiAgentTab').click()`);
-    await waitFor(`window.impulse.chatPhase === 'idle' && document.querySelector('#aiPanel .ai-panel-inner').getBoundingClientRect().width > 200`, 5000, 'the AI panel');
-    const rect = (sel) => evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left, b.top, b.width, b.height] })()`);
-    const click = async (x, y) => {
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-      await sleep(120);
-    };
-    const focused = () => evaluate(`document.activeElement?.id || ''`);
-    // A CI runner's window may not have the system's focus; focus inside the page should still move.
-    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    const hitAt = (x, y) => evaluate(`(() => { const el = document.elementFromPoint(${x}, ${y}); return el ? (el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + String(el.className.baseVal ?? el.className).split(' ')[0]) : 'nothing' })()`);
-    // The pill glides to its dock as the panel opens: click once it has settled.
-    let last = '';
-    for (let i = 0; i < 40; i++) {
-      const now = JSON.stringify((await rect('.mo-actor')).map(Math.round));
-      if (now === last) break;
-      last = now;
-      await sleep(150);
-    }
-    const [px, py, pw, ph] = await rect('.mo-actor');
-    await evaluate(`document.activeElement?.blur(); 1`);
-    // Inside the pill but off the one-line field.
-    const [cx, cy] = [px + pw * 0.62, py + ph - 8];
-    await click(cx, cy);
-    if (await focused() !== 'aiInput') throw new Error(`a click on the pill focused "${await focused()}", not the field (the click landed on ${await hitAt(cx, cy)})`);
-    for (const id of ['aiModeSelect']) {
-      const [x, y, w] = await rect(`#${id}`);
-      await evaluate(`document.activeElement?.blur(); 1`);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x + w / 2, y: y + 3, button: 'left', clickCount: 1 });
-      await sleep(150);
-      const got = await focused();
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + w / 2, y: y + 3, button: 'left', clickCount: 1 });
-      if (got !== id) throw new Error(`a click on the top edge of #${id} reached "${got}" (it landed on ${await hitAt(x + w / 2, y + 3)})`);
-    }
-    await send('Emulation.setFocusEmulationEnabled', { enabled: false });
-  });
-
-  // A stand-in agent, so no API key is needed: the pill becomes the orb, the
-  // label follows the steps, and the answer unfolds into a card in the chat.
-  await step('the AI chat orb works through a question and leaves the answer card', async () => {
-    if (!await evaluate(`window.state.aiPanelOpen`)) await evaluate(`document.getElementById('aiAgentTab').click()`);
-    await waitFor(`window.impulse.chatPhase === 'idle' && document.querySelector('#aiPanel .ai-panel-inner').getBoundingClientRect().width > 200`, 5000, 'the AI panel');
-    await audit('the AI panel with the pill');
-    await evaluate(`window.__orbRelease = null; window.impulse.askWith('Blink pin 13', (step) => new Promise((resolve) => {
-      step({ type: 'thinking' });
-      setTimeout(() => step({ type: 'tool', name: 'compile_sketch' }), 300);
-      window.__orbRelease = () => resolve({ ok: true, content: ['Pin 13 blinks every 500 ms.', '\x60\x60\x60cpp', 'void loop() {}', '\x60\x60\x60', 'It compiled.'].join(String.fromCharCode(10)) });
-    }))`);
-    await waitFor(`window.impulse.chatPhase === 'think'`, 8000, 'the orb to start thinking');
-    await waitFor(`document.querySelector('.mo-status .mo-lab.mo-in')?.textContent.startsWith('Compiling')`, 5000, 'the "Compiling" step on the orb');
-    if (!await evaluate(`document.getElementById('aiInput').closest('form').hasAttribute('inert')`)) throw new Error('the pill takes input while the agent works');
-    await evaluate(`window.__orbRelease()`);
-    await waitFor(`window.impulse.chatPhase === 'idle'`, 15000, 'the answer to unfold and the pill to come back');
-    const card = await evaluate(`(() => {
-      const msg = [...document.querySelectorAll('#aiMessages .mo-msg')].pop();
-      return msg && { head: msg.querySelector('.mo-a-head').textContent.trim(), body: msg.querySelector('.mo-a-body').textContent,
-        code: !!msg.querySelector('.code-block-wrapper pre'), pending: msg.classList.contains('mo-pending'),
-        spans: msg.querySelectorAll('.mo-w').length, slots: document.querySelectorAll('.mo-stage-slot').length,
-        pill: Math.round(document.querySelector('.mo-actor').getBoundingClientRect().height),
-        focused: document.activeElement === document.getElementById('aiInput') };
-    })()`);
-    if (!card) throw new Error('no answer card in the chat');
-    if (card.head !== 'Answer' || !/Pin 13 blinks every 500 ms\./.test(card.body) || !card.code) throw new Error(`answer card: ${JSON.stringify(card)}`);
-    if (card.pending || card.spans || card.slots) throw new Error(`the card was left mid-animation: ${JSON.stringify(card)}`);
-    if (card.pill !== 60 || !card.focused) throw new Error(`the pill didn't come back ready: ${JSON.stringify(card)}`);
-    await audit('the AI panel with an answer');
-  });
-
-  await step('the chat copies answers, stops the agent and starts a new chat', async () => {
-    const pad = await evaluate(`parseFloat(getComputedStyle([...document.querySelectorAll('#aiMessages .ai-message.user')].pop()).paddingLeft)`);
-    if (!(pad >= 10)) throw new Error(`your message has ${pad}px of padding inside its card`);
-    // Copy: the whole answer, then a code block.
-    await evaluate(`[...document.querySelectorAll('#aiMessages .mo-msg')].pop().querySelector('.ai-copy-btn').click()`);
-    await sleep(150);
-    if (!/^Pin 13 blinks every 500 ms\./.test(await evaluate(`window.electronAPI.clipboard.readText()`))) throw new Error('Copy didn\'t put the answer on the clipboard');
-    await evaluate(`[...document.querySelectorAll('#aiMessages .code-copy-btn')].pop().click()`);
-    await sleep(150);
-    if ((await evaluate(`window.electronAPI.clipboard.readText()`)).trim() !== 'void loop() {}') throw new Error('Copy on the code block didn\'t copy the code');
-
-    // Stop: a turn that would never finish ends at once, and its late result is dropped.
-    await evaluate(`window.__orbRelease = null; window.impulse.askWith('Count to a million', (step) => new Promise((resolve) => {
-      step({ type: 'thinking' });
-      window.__orbRelease = () => resolve({ ok: true, content: 'LATE ANSWER' });
-    }))`);
-    await waitFor(`window.impulse.chatPhase === 'think' && !document.getElementById('aiStopBtn').hidden`, 8000, 'the Stop button while the agent works');
-    const [sx, sy, sw, sh] = await evaluate(`(() => { const b = document.getElementById('aiStopBtn').getBoundingClientRect(); return [b.left, b.top, b.width, b.height] })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: sx + sw / 2, y: sy + sh / 2, button: 'left', clickCount: 1 });
-    await waitFor(`window.impulse.chatPhase === 'idle' && document.getElementById('aiStopBtn').hidden`, 4000, 'Stop to end the turn');
-    const head = await evaluate(`[...document.querySelectorAll('#aiMessages .mo-msg')].pop().querySelector('.mo-a-head').textContent.trim()`);
-    if (head !== 'Stopped') throw new Error(`after Stop the last card says "${head}"`);
-    await evaluate(`window.__orbRelease()`);
-    await sleep(600);
-    if (await evaluate(`document.getElementById('aiMessages').textContent.includes('LATE ANSWER')`)) throw new Error('the stopped turn\'s answer still arrived');
-
-    // New chat: the conversation goes, the starters come back.
-    await evaluate(`document.getElementById('aiNewChatBtn').click()`);
-    await waitFor(`!document.querySelector('#aiMessages .ai-message') && document.querySelectorAll('#aiMessages .ai-starter').length > 0`, 3000, 'New chat to clear the conversation');
-    await audit('the AI panel after New chat');
-  });
-
-  await step('light theme is accessible', async () => {
-    await evaluate(`document.getElementById('themeToggleBtn').click()`);
-    await sleep(300);
-    await audit('the simulator (light)');
-    await evaluate(`document.getElementById('themeToggleBtn').click()`);
   });
 
   ws.close();

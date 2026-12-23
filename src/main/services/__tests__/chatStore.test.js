@@ -43,7 +43,7 @@ describe('ChatStore', () => {
     const store = new ChatStore(dir());
     const meta = await store.save({ id: 'c_dddddddddd', title: 'x'.repeat(500), mode: 'nonsense', status: 'weird' });
     expect(meta.title.length).toBe(120);
-    expect(meta.mode).toBe('agent');
+    expect(meta.mode).toBe('build');
     expect(meta.status).toBeNull();
   });
 });

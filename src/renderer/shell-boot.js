@@ -1,8 +1,4 @@
-// Runs before anything renders: the saved theme and view (chat mode is the
-// default), so a light-theme or IDE start never flashes the other one first.
+// Runs before anything renders: the saved theme, so a light-theme start never flashes dark.
 try {
     document.documentElement.dataset.theme = localStorage.getItem('arduino-ide-theme') === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.shell = localStorage.getItem('impulse-shell') === 'ide' ? 'ide' : 'vibe';
-} catch {
-    document.documentElement.dataset.shell = 'vibe';
-}
+} catch { /* no storage: the default theme */ }

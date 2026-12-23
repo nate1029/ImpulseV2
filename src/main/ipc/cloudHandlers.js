@@ -1,21 +1,15 @@
 /**
  * Impulse account IPC: sign-in and sign-out, account status, credits, usage,
- * plans and upgrade requests. The session token never leaves the main process.
+ * and asking for more credits. The session token never leaves the main process.
  * @module main/ipc/cloudHandlers
  */
 
 const { z } = require('zod');
 const { withDebugLog } = require('../utils/logger');
 
-const email = z.string().trim().toLowerCase().email().max(254);
-const otp = z.string().trim().regex(/^\d{6}$/);
-
 const inputs = {
-  signIn: z.object({ email }),
-  verify: z.object({ email, otp }),
-  emailOnly: z.object({ email }),
   provider: z.object({ provider: z.enum(['google', 'github']) }),
-  upgrade: z.object({ plan: z.enum(['pro', 'max']), note: z.string().max(500).optional().nullable() }),
+  askCredits: z.object({ note: z.string().trim().min(1, 'Write a message first.').max(500) }),
   days: z.object({ days: z.number().int().min(1).max(90).optional().default(30) }),
 };
 
@@ -46,9 +40,6 @@ function register(ipcMain, ctx) {
     return account.status();
   }));
   ipcMain.handle('cloud:refresh', handle('cloud:refresh', null, () => account.refresh()));
-  ipcMain.handle('cloud:sign-in-email', handle('cloud:sign-in-email', inputs.signIn, ({ email: e }) => account.signInEmail(e)));
-  ipcMain.handle('cloud:verify-email', handle('cloud:verify-email', inputs.verify, ({ email: e, otp: code }) => account.verifyEmail(e, code)));
-  ipcMain.handle('cloud:resend-code', handle('cloud:resend-code', inputs.emailOnly, ({ email: e }) => account.resendCode(e)));
   ipcMain.handle('cloud:sign-in-provider', handle('cloud:sign-in-provider', inputs.provider, async ({ provider }) => {
     const result = await account.signInWithProvider(provider);
     // Back from the browser: bring Impulse to the front.
@@ -69,9 +60,8 @@ function register(ipcMain, ctx) {
   }));
   ipcMain.handle('cloud:sign-out', handle('cloud:sign-out', null, () => account.signOut()));
   ipcMain.handle('cloud:usage', handle('cloud:usage', inputs.days, ({ days }) => account.usage(days)));
-  ipcMain.handle('cloud:plans', handle('cloud:plans', null, () => account.plans()));
   ipcMain.handle('cloud:models', handle('cloud:models', null, () => account.models()));
-  ipcMain.handle('cloud:request-upgrade', handle('cloud:request-upgrade', inputs.upgrade, ({ plan, note }) => account.requestUpgrade(plan, note)));
+  ipcMain.handle('cloud:ask-credits', handle('cloud:ask-credits', inputs.askCredits, ({ note }) => account.askForCredits(note)));
   ipcMain.handle('cloud:open-admin', handle('cloud:open-admin', null, async () => {
     const url = account.status().adminURL;
     if (!url) return { ok: false, error: 'Impulse Cloud isn\'t set up in this build.' };

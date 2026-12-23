@@ -13,6 +13,7 @@ import { PARTS, partDef } from './parts/catalog.js';
 import { BOARDS, BOARD_ORDER, boardByTag, boardForFqbn, compileTarget, simulationTarget, boardPinNumber, boardPowerPin, pinLabel, simulatedBoardsText, registerBoardChip } from './boards.js';
 import { circuitChecks } from './checks.js';
 import { toDiagram, fromDiagram, hintsToPoints, remapBoardWires } from './diagram.js';
+import { partFor } from './prompt-parts.js';
 import { validateCircuit, layoutCircuit, catalogText } from './circuit-ai.js';
 import { LogicAnalyzer } from './logic-analyzer.js';
 import { PartPicker } from './ui/picker.js';
@@ -61,9 +62,7 @@ export class SimulationManager {
     this._saveTimer = null;
     this._historyTimer = null;
     this._serialLines = ['', '', '', ''];
-    this._captureBuf = '';
-    this._pinActivity = {};
-    this._agentRunning = false;
+    this._wiring = false;
     this._shorts = [];
     this._libCache = null;
     this.debug = null; // { dbg, dirs, stopped } while debugging
@@ -90,7 +89,6 @@ export class SimulationManager {
     this.playBtn = btn('simPlayBtn', 'play', 'Start the simulation', 'go');
     this.stopBtn = btn('simStopBtn', 'stop', 'Stop the simulation');
     this.pauseBtn = btn('simPauseBtn', 'pause', 'Pause');
-    this.debugBtn = btn('simDebugBtn', 'bug', 'Debug: run to breakpoints (F5)');
     this.continueBtn = btn('simContinueBtn', 'continue', 'Continue (F5)');
     this.stepOverBtn = btn('simStepOverBtn', 'stepOver', 'Step over (F10)');
     this.stepIntoBtn = btn('simStepIntoBtn', 'stepInto', 'Step into (F11)');
@@ -103,19 +101,17 @@ export class SimulationManager {
       icon('chip', 15), h('span', { id: 'simBoardLabel' }, 'Arduino Uno'), icon('chevron', 13));
     this.addBtn = h('button', { type: 'button', id: 'simAddBtn', class: 'sim-tb-btn labeled', title: 'Add a part (A)' }, icon('plus', 16), h('span', {}, 'Add part'));
     this.examplesBtn = h('button', { type: 'button', id: 'simExamplesBtn', class: 'sim-tb-btn labeled', title: 'Open an example project' }, icon('book', 15), h('span', {}, 'Examples'));
-    this.aiBtn = btn('simAiBtn', 'sparkle', 'Build the circuit from your code with AI');
-    this.agentBtn = btn('simAgentBtn', 'agent', 'AI agent: build, simulate, check and fix');
     this.undoBtn = btn('simUndoBtn', 'undo', `Undo (${mod}Z)`);
     this.redoBtn = btn('simRedoBtn', 'redo', `Redo (${mod}⇧Z)`);
     this.menuBtn = btn('simMenuBtn', 'more', 'More');
 
     const toolbar = h('div', { class: 'sim-toolbar', role: 'toolbar', 'aria-label': 'Simulator' },
-      h('div', { class: 'sim-tb-group' }, this.playBtn, this.debugBtn, this.pauseBtn, this.stopBtn),
+      h('div', { class: 'sim-tb-group' }, this.playBtn, this.pauseBtn, this.stopBtn),
       this.debugGroup,
       h('span', { class: 'sim-tb-sep' }),
       this.boardBtn,
       h('span', { class: 'sim-tb-sep' }),
-      this.addBtn, this.examplesBtn, this.aiBtn, this.agentBtn,
+      this.addBtn, this.examplesBtn,
       h('span', { class: 'sim-tb-sep' }),
       this.undoBtn, this.redoBtn, this.menuBtn);
 
@@ -164,7 +160,7 @@ export class SimulationManager {
     this.debugPaneEl = h('div', { id: 'simDebugPane', class: 'sim-debug-pane', hidden: true });
     const tab = (pane, label, active = false) => h('button', { type: 'button', class: `sim-pane-tab${active ? ' active' : ''}`, dataset: { pane }, role: 'tab' }, label);
     this.checksTab = tab('checks', 'Circuit check');
-    const tabs = h('div', { class: 'sim-pane-tabs', role: 'tablist' }, tab('serial', 'Serial', true), tab('logic', 'Logic analyzer'), this.checksTab, tab('debug', 'Debug'));
+    const tabs = h('div', { class: 'sim-pane-tabs', role: 'tablist' }, tab('serial', 'Serial', true), tab('logic', 'Logic analyzer'), this.checksTab);
     this.pane = h('div', { class: 'sim-serial-pane', id: 'simSerialPane' }, tabs, this.serialOut, this.logicPane, this.checksPane, this.debugPaneEl, this.inputRow);
 
     panel.append(this.stage, this.pane);
@@ -226,7 +222,6 @@ export class SimulationManager {
     this.playBtn.addEventListener('click', () => (this.running ? this.restart() : this.run()));
     this.stopBtn.addEventListener('click', () => this.stop());
     this.pauseBtn.addEventListener('click', () => this.togglePause());
-    this.debugBtn.addEventListener('click', () => this.debugStart());
     this.continueBtn.addEventListener('click', () => this.debugAction('continue'));
     this.stepOverBtn.addEventListener('click', () => this.debugAction('stepOver'));
     this.stepIntoBtn.addEventListener('click', () => this.debugAction('stepInto'));
@@ -234,8 +229,6 @@ export class SimulationManager {
     this.boardBtn.addEventListener('click', (e) => this._boardMenu(e));
     this.addBtn.addEventListener('click', () => this.picker.toggle());
     this.examplesBtn.addEventListener('click', () => this.gallery.open());
-    this.aiBtn.addEventListener('click', () => this.buildCircuitFromCode());
-    this.agentBtn.addEventListener('click', () => this.runAgent());
     this.undoBtn.addEventListener('click', () => this.undo());
     this.redoBtn.addEventListener('click', () => this.redo());
     this.menuBtn.addEventListener('click', (e) => this._moreMenu(e));
@@ -329,7 +322,7 @@ export class SimulationManager {
     } else {
       model.parts.unshift({ id: target.id, type: target.tag, x: 0, y: 160, rotate: 0, attrs: {} });
     }
-    this._applyModel({ parts: model.parts, wires }, { record: true });
+    const applied = this._applyModel({ parts: model.parts, wires }, { record: true });
     if (!quiet) {
       const bits = [`Switched to ${target.label}.`];
       const moved = [...new Set(report?.moved || [])];
@@ -338,6 +331,7 @@ export class SimulationManager {
       this.toast(bits.join(' '), report?.dropped.length ? 'warn' : 'info');
     }
     this._checkToolbarBoard();
+    return applied;
   }
 
   /** Where to put a swapped board so a bigger one doesn't land on other parts. */
@@ -419,6 +413,94 @@ export class SimulationManager {
     sw.addEventListener('click', () => this.setBoard(target.id));
     this.notice.append(icon('chip', 15), h('span', {}, `Your upload board is ${name}.`), sw, dismiss);
     this.notice.hidden = false;
+  }
+
+  // ── A build in chat: board and parts first, wires at the end ─────────────
+
+  /** Someone's own work: wired, or placed by hand. The agent adds to it and never takes away. */
+  _circuitIsKept() {
+    return this.canvas.wires.length > 0 || (this._changedBy === 'user' && this.canvas.parts.some((p) => !partDef(p.type)?.board));
+  }
+
+  /**
+   * Put a board and parts on the canvas before there is any code: what the
+   * agent said it will use, or (`guess`) what the message itself names.
+   * @param {{ board?: string|null, parts?: string[], guess?: boolean, rewire?: boolean }} wanted  parts by name or catalog type, one per part
+   * @returns {Promise<{ board: string, placed: string[], notSimulated: string[] }>}
+   */
+  async showParts({ board = null, parts = [], guess = false, rewire = false } = {}) {
+    await this._opening;
+    if (rewire) this._rewire = true;
+    this.building = true;
+    const notSimulated = [];
+    const types = [];
+    for (const name of parts) {
+      const type = partFor(name);
+      if (type) types.push(type);
+      else notSimulated.push(name);
+    }
+    const kept = this._circuitIsKept();
+    // A guess from the words of a message never touches a circuit that exists.
+    if (!(guess && kept)) {
+      if (board && BOARDS[board]) await this.setBoard(board, { quiet: true });
+      const isBoard = (p) => !!partDef(p.type)?.board;
+      const have = this.canvas.model().parts;
+      const left = [...types];
+      const stays = have.filter((p) => {
+        if (isBoard(p)) return true;
+        const at = left.indexOf(p.type);
+        if (at >= 0) left.splice(at, 1);
+        return kept || at >= 0;
+      });
+      const added = [];
+      if (kept) {
+        for (const type of left) added.push(this.addPart(type)?.id);
+        this.canvas.select([]);
+      } else if (left.length || stays.length !== have.length) {
+        const ids = new Set(stays.map((p) => p.id));
+        for (const type of left) {
+          const stem = type.replace(/^(wokwi|impulse)-/, '').replace(/[^a-z0-9]+/gi, '');
+          let n = 1;
+          while (ids.has(`${stem}${n}`)) n++;
+          ids.add(`${stem}${n}`);
+          added.push(`${stem}${n}`);
+          stays.push({ id: `${stem}${n}`, type, attrs: { ...partDef(type).attrs } });
+        }
+        await this._applyModel(layoutCircuit({ parts: stays, wires: [] }), { by: 'ai' });
+      }
+      this._arrive(added);
+      if (added.length) this._rewire = true;
+    }
+    this._updateEmpty();
+    return {
+      board: this.board.label,
+      placed: this.canvas.parts.filter((p) => !partDef(p.type)?.board).map((p) => `${partDef(p.type)?.label || p.type} (${p.id})`),
+      notSimulated,
+    };
+  }
+
+  /** New parts appear one after the other. */
+  _arrive(ids) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    ids.forEach((id, i) => {
+      this.canvas.getPart(id)?.el.animate([{ opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1 }], { duration: 320, delay: i * 90, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'backwards' });
+    });
+  }
+
+  /**
+   * The code is written: wire the parts it uses. Skipped when the wiring is
+   * already there and nothing asked for new wires. False when nothing was wired.
+   */
+  async wireFromCode() {
+    this.building = false;
+    const wired = this.canvas.wires.length > 0;
+    const needed = wired ? this._rewire && this._changedBy !== 'user' : this.canvas.parts.length > 1;
+    this._rewire = false;
+    if (!needed) {
+      this._updateEmpty();
+      return false;
+    }
+    return this.buildCircuitFromCode();
   }
 
   // ── Parts and selection ──────────────────────────────────────────────────
@@ -731,6 +813,8 @@ export class SimulationManager {
 
   _moreMenu(e) {
     this._menu(e.currentTarget, [
+      { label: 'Wire the circuit from the code', action: () => this.buildCircuitFromCode() },
+      '-',
       { label: 'Import diagram.json…', detail: 'Open a Wokwi or Impulse circuit', action: () => this.importDiagram() },
       { label: 'Export diagram.json…', action: () => this.exportDiagram() },
       '-',
@@ -937,7 +1021,12 @@ export class SimulationManager {
   }
 
   /** The open sketch changed: load its diagram.json (or keep/adopt the scratch circuit). */
-  async setSketch(sketchPath) {
+  setSketch(sketchPath) {
+    this._opening = Promise.resolve(this._opening).then(() => this._openSketch(sketchPath)).catch((e) => console.error('Could not open the circuit', e));
+    return this._opening;
+  }
+
+  async _openSketch(sketchPath) {
     if (sketchPath === this.sketchPath) return;
     // Another file of the same sketch or project: same circuit.
     if (sketchPath && this.sketchPath && diagramFolder(sketchPath) === diagramFolder(this.sketchPath)) {
@@ -949,7 +1038,14 @@ export class SimulationManager {
     if (this.running) this.stop();
     this.sketchPath = sketchPath;
     this._saveErrorShown = false;
-    if (!sketchPath) return;
+    this._rewire = false;
+    if (!sketchPath) {
+      // The project was closed: its circuit goes with it, or the next one would start with it.
+      await this._applyModel(this._bareBoard(), { record: false });
+      this._changedBy = null;
+      this._resetHistory();
+      return;
+    }
 
     const res = await window.electronAPI?.file?.read(joinPath(diagramFolder(sketchPath), DIAGRAM_FILE)).catch(() => null);
     if (res?.success) {
@@ -974,10 +1070,16 @@ export class SimulationManager {
       this._scheduleSave();
       return;
     }
-    const board = boardForFqbn(window.state?.selectedBoard) || BOARDS.uno;
-    await this._applyModel({ parts: [{ id: board.id, type: board.tag, x: 0, y: 160, rotate: 0, attrs: {} }], wires: [] }, { record: false });
+    await this._applyModel(this._bareBoard(), { record: false });
+    this._changedBy = null;
     this._resetHistory();
     this._checkToolbarBoard();
+  }
+
+  /** A circuit of just the selected board. */
+  _bareBoard() {
+    const board = boardForFqbn(window.state?.selectedBoard) || BOARDS.uno;
+    return { parts: [{ id: board.id, type: board.tag, x: 0, y: 160, rotate: 0, attrs: {} }], wires: [] };
   }
 
   async importDiagram() {
@@ -1036,7 +1138,7 @@ export class SimulationManager {
 
   _updateEmpty() {
     if (!this.empty || !this.canvas) return;
-    const only = this.canvas.parts.length <= 1 && !this.running;
+    const only = this.canvas.parts.length <= 1 && !this.running && !this.building;
     if (!only) { this.empty.hidden = true; return; }
     if (!this.empty.childElementCount) {
       const quick = ['blink', 'traffic-light', 'distance-meter', 'neopixel', 'keypad-lock'].map(id => EXAMPLES.find(e => e.id === id)).filter(Boolean);
@@ -1094,7 +1196,6 @@ export class SimulationManager {
       this.stop();
     };
     this.runner.onPinChange = (pin, high, cycles) => {
-      this._pinActivity[pin] = (this._pinActivity[pin] || 0) + 1;
       this.analyzer?.push(pin, high, cycles / F_CPU);
     };
     this.runner.onReset = () => this.engine.restartParts();
@@ -1208,7 +1309,6 @@ export class SimulationManager {
     this.engine.start();
     this.analyzer?.reset();
     this.analyzer?.setBoard(board.id);
-    this._pinActivity = {};
     return true;
   }
 
@@ -1597,8 +1697,6 @@ export class SimulationManager {
     this.stopBtn.hidden = !running;
     // Stopped in the debugger, Continue takes the place of Resume.
     this.pauseBtn.hidden = !running || (debugging && state === 'paused');
-    this.debugBtn.hidden = running;
-    this.debugBtn.disabled = state === 'compiling';
     this.debugGroup.hidden = !debugging;
     const stoppedHere = debugging && state === 'paused';
     for (const b of [this.continueBtn, this.stepOverBtn, this.stepIntoBtn, this.stepOutBtn]) b.disabled = !stoppedHere;
@@ -1647,10 +1745,6 @@ export class SimulationManager {
         this._serialLines[port] += ch;
       }
       return;
-    }
-    if (this._capturing) {
-      this._captureBuf += ch;
-      if (this._captureBuf.length > 8000) this._captureBuf = this._captureBuf.slice(-8000);
     }
     this._pending = (this._pending || '') + ch;
     if (ch === '\n') {
@@ -1732,21 +1826,31 @@ export class SimulationManager {
   // ── AI circuit builder ───────────────────────────────────────────────────
 
   async buildCircuitFromCode() {
-    const code = window.state?.editor?.getValue?.() || '';
+    const { state } = window;
+    let code = state?.editor?.getValue?.() || '';
+    // Another file of the sketch is in front: the wiring follows the .ino.
+    if (state?.currentSketch && state.currentFile !== state.currentSketch) {
+      const main = await window.electronAPI.file.read(state.currentSketch).catch(() => null);
+      if (main?.success) code = main.content;
+    }
     if (!code.trim()) {
-      this.toast('The editor is empty — open or write a sketch first.', 'info');
+      this.toast('There is no code yet. Ask Impulse to build something first.', 'info');
       return false;
     }
-    if (this.aiBtn.classList.contains('working')) return false;
-    this.aiBtn.classList.add('working');
+    if (this._wiring) return false;
+    this._wiring = true;
     this._systemLine('AI is reading your sketch and wiring the circuit…', 'info');
     let result;
     try {
-      result = await window.electronAPI.ai.generateCircuit(code, { board: this.board.id, catalog: catalogText() });
+      result = await window.electronAPI.ai.generateCircuit(code, {
+        board: this.board.id,
+        catalog: catalogText(),
+        parts: this.canvas.parts.filter((p) => !partDef(p.type)?.board).map((p) => `${p.id}: ${p.type}`),
+      });
     } catch (err) {
       result = { success: false, error: err.message };
     }
-    this.aiBtn.classList.remove('working');
+    this._wiring = false;
     if (!result?.success) {
       this._systemLine(`AI circuit builder: ${result?.error || 'failed'}`, 'error');
       this.toast(result?.error || 'The AI could not build the circuit.', 'error');
@@ -1763,139 +1867,6 @@ export class SimulationManager {
     check.warnings.forEach(w => this._systemLine(`AI circuit builder: ${w}`, 'warn'));
     this._systemLine(`Placed ${check.circuit.parts.length} parts with ${check.circuit.wires.length} wires. Press ▶ to simulate (${mod}Z undoes).`, 'success');
     return true;
-  }
-
-  // ── Agent: build → simulate → observe → fix ──────────────────────────────
-
-  async runAgent() {
-    if (this._agentRunning) return;
-    const sketchPath = window.state?.currentSketch || window.state?.currentFile;
-    if (!sketchPath) {
-      this._agentLog('Save your sketch first, then run the agent.');
-      return;
-    }
-    this._agentRunning = true;
-    this.agentBtn.classList.add('working');
-    this.stop();
-    const MAX_ITERS = 4;
-    try {
-      if (this.canvas.parts.length <= 1) {
-        this._agentLog('No circuit yet — generating one from your code…');
-        await this.buildCircuitFromCode();
-      }
-      if (window.saveActiveFile) await window.saveActiveFile();
-      for (let iter = 1; iter <= MAX_ITERS; iter++) {
-        this._agentLog(`Iteration ${iter} of ${MAX_ITERS}`);
-        const code = window.state?.editor?.getValue?.() || '';
-        this._agentLog('Compiling…');
-        const comp = await this._compile(sketchPath, this.board);
-        if (!comp.success) {
-          this._agentLog('Compile failed — asking AI to fix the code…');
-          const fixed = await this._verify({ code, compile: comp.error || 'compile error', serial: '', pins: '', runSeconds: 0 });
-          if (fixed?.fixedCode) {
-            await this._applyCode(sketchPath, fixed.fixedCode);
-            this._agentLog(`Applied fix: ${fixed.summary || 'code updated'}`);
-            continue;
-          }
-          this._agentLog('Could not fix the compile error automatically. Stopping.');
-          return;
-        }
-        this._agentLog('Compiled. Running the simulation to observe behavior…');
-        const obs = await this._captureRun(programOf(comp), 3);
-        this._agentLog(`Pins: ${obs.pins}`);
-        const firstLine = (obs.serial.split('\n').find(l => l.trim()) || '(no serial output)').slice(0, 80);
-        this._agentLog(`Serial: ${firstLine}${obs.serial.length > 80 ? ' …' : ''}`);
-        this._agentLog('Checking behavior with AI…');
-        const verdict = await this._verify({ code, compile: 'ok', serial: obs.serial, pins: obs.pins, runSeconds: 3 });
-        if (!verdict) { this._agentLog('Verification unavailable. Stopping.'); return; }
-        if (verdict.status === 'pass') {
-          this._agentLog(`PASS — ${verdict.summary || 'behaves as intended.'}`);
-          return;
-        }
-        this._agentLog(`Issue — ${verdict.summary || 'behavior does not match the intent.'}`);
-        (verdict.issues || []).forEach(i => this._agentLog(`  • ${i}`));
-        if (verdict.fixedCode && iter < MAX_ITERS) {
-          await this._applyCode(sketchPath, verdict.fixedCode);
-          this._agentLog('Applied a fix, checking again…');
-          continue;
-        }
-        this._agentLog(verdict.fixedCode ? 'Reached the iteration limit.' : 'No automatic fix available. Stopping.');
-        return;
-      }
-    } catch (err) {
-      this._agentLog(`Agent error: ${err.message}`);
-    } finally {
-      this._agentRunning = false;
-      this.agentBtn.classList.remove('working');
-    }
-  }
-
-  async _captureRun(program, seconds) {
-    this._captureBuf = '';
-    this._pinActivity = {};
-    this._capturing = true;
-    this._runnerFor(this.board);
-    if (!this.runner.load(program, this.board.id, this._target().mcu)) return { serial: '', pins: 'failed to load' };
-    this.engine.setModel(this._engineModel());
-    this.engine.start();
-    this.running = true;
-    this.runner.start();
-    this._setState('running');
-    this._startLoop();
-    if (this.runner.realtime) {
-      // The ESP32 emulator boots first; wait for the firmware's own time.
-      await Promise.race([this.runner.waitUntil(seconds).catch(() => {}), new Promise(r => setTimeout(r, (seconds + 20) * 1000))]);
-    } else {
-      await new Promise(r => setTimeout(r, seconds * 1000));
-    }
-    this._capturing = false;
-    this.stop();
-    return { serial: this._captureBuf, pins: this._summarizePins() };
-  }
-
-  /** One line per wired board pin, e.g. "D13 → LED led1:A, Resistor r1:2". */
-  _wiringSummary() {
-    const { pins } = this.getWiring();
-    return Object.entries(pins)
-      .map(([num, list]) => `${pinLabel(this.board, Number(num))} → ${list.map(p => `${p.label}:${p.pin}`).join(', ')}`)
-      .join('\n');
-  }
-
-  async _verify(obs) {
-    try {
-      const res = await window.electronAPI.ai.verifyExecution({
-        ...obs,
-        board: `${this.board.label} (${{ atmega2560: 'ATmega2560', rp2040: 'RP2040, 3.3 V logic', esp32: 'ESP32, 3.3 V logic', esp32s3: 'ESP32-S3, 3.3 V logic', esp32c3: 'ESP32-C3, 3.3 V logic' }[this.board.mcu] || 'ATmega328P'})`,
-        circuit: this._wiringSummary(),
-      });
-      if (!res || !res.success) {
-        this._agentLog(`Verify error: ${res?.error || 'unknown'}`);
-        return null;
-      }
-      return res;
-    } catch (err) {
-      this._agentLog(`Verify error: ${err.message}`);
-      return null;
-    }
-  }
-
-  async _applyCode(sketchPath, code) {
-    // The editor shows the active tab: only replace its text when that tab is the sketch.
-    if (window.state?.editor && window.state.currentFile === sketchPath) window.state.editor.setValue(code);
-    const tab = (window.state?.openFiles || []).find(f => f.path === sketchPath);
-    if (tab) tab.content = code;
-    const saved = await window.electronAPI.file.save(sketchPath, code).catch(e => ({ success: false, error: e.message }));
-    if (!saved?.success) this._agentLog(`Could not save the sketch: ${saved?.error || 'unknown error'}`);
-  }
-
-  _agentLog(msg) {
-    this._systemLine(`Agent: ${msg}`, 'agent');
-  }
-
-  _summarizePins() {
-    const entries = Object.entries(this._pinActivity).map(([p, n]) => [Number(p), n]).sort((a, b) => b[1] - a[1]);
-    if (!entries.length) return 'no digital pin activity observed';
-    return entries.map(([pin, n]) => `${pinLabel(this.board, pin)}:${n} edges`).join(', ');
   }
 
   /** Map a compiler "No such file: X.h" error to an installable library name. */

@@ -211,6 +211,20 @@ describe('ArduinoDaemon', () => {
     expect(spawnImpl).toHaveBeenCalledTimes(2);
   });
 
+  it('uploadProcess streams the tool output and says why an upload failed', async () => {
+    const daemon = make();
+    const session = await daemon.ready();
+    client.Upload = jest.fn(() => fakeStream([{ err_stream: Buffer.from('avrdude: AVR device initialized\n') }], { code: 13, details: 'Failed uploading: uploading error: exit status 1' }));
+    const proc = daemon.uploadProcess(session, { fqbn: 'arduino:avr:uno', sketch_path: '/s', port: { address: 'COM3', protocol: 'serial' }, verbose: true });
+    let err = '';
+    proc.stderr.on('data', (d) => { err += d; });
+    const code = await new Promise((r) => proc.on('close', r));
+    expect(code).toBe(1);
+    expect(proc.daemonFailed).toBe(false);
+    expect(err).toBe('avrdude: AVR device initialized\nFailed uploading: uploading error: exit status 1\n');
+    expect(client.Upload.mock.calls[0][0]).toMatchObject({ instance: { id: 1 }, port: { address: 'COM3' } });
+  });
+
   // 11. setCliPath: kills running process and new spawn uses new path; same path does nothing
   it('setCliPath kills the process and uses the new path; same path does nothing', async () => {
     const proc1 = fakeDaemonProcess();

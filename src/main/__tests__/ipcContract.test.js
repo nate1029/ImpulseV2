@@ -34,7 +34,9 @@ describe('IPC contract', () => {
 
   it('every channel the renderer listens to is sent by the main process', () => {
     const sentAnywhere = (c) => sources.includes(`'${c}'`) || sources.includes(`\`${c}\``)
-      || (c.startsWith('updater:') && sources.includes("'updater:"));
+      || (c.startsWith('updater:') && sources.includes("'updater:"))
+      // One loop in main.js forwards the serial monitor's events by name.
+      || (c.startsWith('serial:') && sources.includes('`serial:${name}`') && sources.includes(`'${c.slice(7)}'`));
     expect([...listened].filter((c) => !sentAnywhere(c))).toEqual([]);
   });
 

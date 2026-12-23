@@ -32,6 +32,9 @@ const UPLOAD_IDLE_MS = 90_000;
 const UPLOAD_MAX_MS = 15 * 60_000;
 // The whole output kept for parsing and the full log (the live view streams every line regardless).
 const MAX_OUTPUT_CHARS = 4 * 1024 * 1024;
+// An upload sends the last build as it is when nothing changed for this long; later it compiles again
+// (a library edited by hand, or another program using the same build folder, would go unnoticed).
+const REUSE_BUILD_MS = 5 * 60 * 1000;
 
 /** An Error with a stable code (and optionally a title and hint) for a failed job. */
 function coded(message, code, { title = null, hint = '' } = {}) {
@@ -77,6 +80,8 @@ class ArduinoService {
     this._identifyAfter = 0;
     /** The board list, once read. */
     this._boards = null;
+    /** The last build for a board: { sketchPath, key, at, compiled }. Still in arduino-cli's build folder, so an upload can send it (see upload). */
+    this._lastBuild = null;
     /** Source hash -> firmware for the simulator (see _sourceKey). */
     this._firmware = new Map();
     this._indexing = null;
@@ -89,6 +94,7 @@ class ArduinoService {
     this.coreIndexed = false;
     this._boards = null;
     this._firmware.clear();
+    this._lastBuild = null;
     this._portIdentity.clear();
     this._identifyAfter = 0;
     this._optionCache?.clear();
@@ -642,9 +648,12 @@ class ArduinoService {
         clearTimeout(idle);
         clearTimeout(max);
         job.signal.removeEventListener('abort', onAbort);
-        for (const key of ['out', 'err']) if (rest[key]) job.line(rest[key]);
+        for (const key of ['out', 'err']) if (rest[key]) feed(rest[key]);
         resolve({ code, output, reason });
       };
+      // Upload tools redraw a progress line with \r: only its last state is a line of the log.
+      const latest = (text) => text.replace(/\r+$/, '').split('\r').pop();
+      const feed = (text) => job.line(latest(text));
       const onAbort = () => { reason = 'CANCELLED'; try { child?.kill(); } catch { /* gone */ } };
       const armIdle = () => {
         clearTimeout(idle);
@@ -666,7 +675,10 @@ class ArduinoService {
         rest[key] += text;
         const parts = rest[key].split('\n');
         rest[key] = parts.pop();
-        for (const line of parts) job.line(line);
+        for (const line of parts) feed(line);
+        // A progress bar grows without ending its line: show it as it is now.
+        const drawn = latest(rest[key]);
+        if (drawn) job.partial(drawn);
         armIdle();
       };
       child.stdout.on('data', onData('out'));
@@ -737,8 +749,9 @@ class ArduinoService {
     if (this._indexing) await this._indexing;
     const os = require('os');
     const cacheable = !/^(esp32|arduino):esp32:/.test(boardFQBN);
-    const key = cacheable ? await this._sourceKey(sketchPath, boardFQBN) : null;
-    const outputDir = key ? await fs.mkdtemp(path.join(os.tmpdir(), 'impulse-out-')).catch(() => null) : null;
+    this._lastBuild = null;
+    const key = await this._sourceKey(sketchPath, boardFQBN);
+    const outputDir = key && cacheable ? await fs.mkdtemp(path.join(os.tmpdir(), 'impulse-out-')).catch(() => null) : null;
     const run = async () => {
       job.stage('compiling');
       return this._runCompile(job, sketchPath, boardFQBN, outputDir);
@@ -766,12 +779,14 @@ class ArduinoService {
         const linted = this.sketchLinter ? await this.sketchLinter({ sketchPath, fqbn: boardFQBN }).catch(() => null) : null;
         const lint = (linted?.findings || []).filter((f) => f.level !== 'info');
         if (lint.length) summary.push(`Impulse found ${lint.length === 1 ? 'one thing that compiles' : `${lint.length} things that compile`} but will fail on the board: ${lint.slice(0, 2).map((f) => `line ${f.line}: ${f.message}`).join(' ')}`);
-        return {
+        const compiled = {
           success: true, output, warnings, memory, summary, diagnostics, installedLibraries,
           pinIssues: pins?.issues || [], pinReport: pins?.report || null, lint,
           programSize: memory?.flash?.used ?? null, usagePercent: memory?.flash?.percent ?? null,
           message: summary[0] || 'Compiled.',
         };
+        if (key) this._lastBuild = { sketchPath, key, at: Date.now(), compiled };
+        return compiled;
       }
       throw this._failure(output, 'compile', { reason, code, memory, diagnostics, installedLibraries, fqbn: boardFQBN });
     } finally {
@@ -803,6 +818,27 @@ class ArduinoService {
     return false;
   }
 
+  /**
+   * Upload for a job: through the daemon when it is running, otherwise (or when
+   * the daemon itself failed) with a fresh arduino-cli. Same result shape as
+   * _runStreaming.
+   */
+  async _runUpload(job, sketchPath, boardFQBN, port) {
+    const args = ['upload', '--fqbn', boardFQBN, '--port', port, '--verbose', sketchPath];
+    const opts = { cwd: path.dirname(sketchPath), idleMs: this.timeouts.uploadIdleMs, maxMs: this.timeouts.uploadMaxMs };
+    const session = await this._session();
+    if (session) {
+      let proc = null;
+      const result = await this._runStreaming(job, args, {
+        ...opts,
+        start: () => (proc = this.daemon.uploadProcess(session, { fqbn: boardFQBN, sketch_path: sketchPath, port: { address: port, protocol: 'serial' }, verbose: true })),
+      });
+      if (result.reason || !proc?.daemonFailed) return result;
+      job.line('Uploading with arduino-cli directly.');
+    }
+    return this._runStreaming(job, args, opts);
+  }
+
   /** The upload half of a job (the sketch is compiled already). Throws a coded Error on failure. */
   async _uploadJob(job, sketchPath, boardFQBN, port, compiled = null) {
     const pioRoot = this.platformioRoot(sketchPath);
@@ -828,9 +864,7 @@ class ArduinoService {
       throw coded(`Port ${port} is not available. Please check if your device is connected.`, 'PORT_GONE', { title: 'The port is gone', hint: 'Plug the board back in and pick its port again. A board in deep sleep wakes only now and then: press RESET as the upload starts.' });
     }
     job.stage('uploading');
-    const { code, output, reason } = await this._runStreaming(job, ['upload', '--fqbn', boardFQBN, '--port', port, '--verbose', sketchPath], {
-      cwd: path.dirname(sketchPath), idleMs: this.timeouts.uploadIdleMs, maxMs: this.timeouts.uploadMaxMs,
-    });
+    const { code, output, reason } = await this._runUpload(job, sketchPath, boardFQBN, port);
     if (code === 0) {
       return {
         success: true, output, port, message: `Uploaded to ${port}`,
@@ -959,6 +993,8 @@ class ArduinoService {
     const hit = key ? this._firmware.get(key) : null;
     if (hit) return { ...hit };
     const result = await this._withLibraries(() => this._compileHexOnce(sketchPath, boardFQBN, options), { fqbn: boardFQBN, sketchPath });
+    // It builds in the folder a build for the board uses, so an upload has to compile again.
+    this._lastBuild = null;
     this._rememberFirmware(key, result);
     return result;
   }
@@ -1289,6 +1325,14 @@ class ArduinoService {
     }
   }
 
+  /** The last build when it is of exactly these sources for this board and only minutes old, else null (compile first). */
+  async _freshBuild(job, sketchPath, boardFQBN) {
+    const last = this._lastBuild;
+    if (!last || last.sketchPath !== sketchPath || Date.now() - last.at > REUSE_BUILD_MS || await this._sourceKey(sketchPath, boardFQBN) !== last.key) return null;
+    job.line('The sketch has not changed since it was compiled: uploading that build.');
+    return last.compiled;
+  }
+
   /**
    * Compile and upload as one build job (a compiling stage, then an uploading
    * stage), so nothing announces "compiled" while the upload is still to come
@@ -1298,7 +1342,8 @@ class ArduinoService {
   async upload(sketchPath, boardFQBN, port) {
     try {
       return await this.jobs.run({ kind: 'upload', sketchPath, fqbn: boardFQBN, port }, async (job) => {
-        const compiled = this.platformioRoot(sketchPath) ? null : await this._compileJob(job, sketchPath, boardFQBN);
+        const compiled = this.platformioRoot(sketchPath) ? null
+          : await this._freshBuild(job, sketchPath, boardFQBN) || await this._compileJob(job, sketchPath, boardFQBN);
         // The monitor holds the same port: close it here and reopen afterwards,
         // so every upload path (IDE, chat, agent) behaves like Arduino IDE.
         const held = this.serialMonitor ? await this.serialMonitor.holdForUpload() : false;

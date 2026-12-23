@@ -4,7 +4,7 @@ const { componentFacts } = require('./knowledge/components');
 const { namedBoardFacts } = require('./knowledge/boardRecords');
 const ToolExecutor = require('./tools/toolExecutor');
 const SimpleMemory = require('./memory/simpleMemory');
-const { getCoreTools, getDebugTools, getPlanTools, getPackTools } = require('./tools/toolSchema');
+const { getCoreTools, getLearnTools, getPackTools } = require('./tools/toolSchema');
 const ImpulseProvider = require('./providers/impulseProvider');
 const ImpulseOpenAIProvider = require('./providers/impulseOpenAIProvider');
 const cloudModels = require('./providers/cloudModels');
@@ -218,13 +218,12 @@ class AIAgent {
 
   /**
    * Get tools array for the given mode
-   * @param {string} mode - 'agent' | 'plan' | 'ask' | 'debug'
+   * @param {string} mode - 'agent' (Build) | 'learn' | 'ask' (no tools)
    */
   _getToolsForMode(mode) {
     if (mode === 'ask') return [];
-    if (mode === 'plan') return getPlanTools();
-    if (mode === 'debug') return getDebugTools();
-    // Agent mode starts with the standing set; load_tools adds a pack for the rest of the turn.
+    if (mode === 'learn') return getLearnTools();
+    // Build starts with the standing set; load_tools adds a pack for the rest of the turn.
     return getCoreTools();
   }
 
@@ -232,7 +231,7 @@ class AIAgent {
    * Process a user query with optional tool use (mode-dependent)
    * @param {string} userQuery - User message
    * @param {Object} context - IDE context
-   * @param {string} mode - 'agent' | 'ask' | 'debug'
+   * @param {string} mode - 'agent' (Build) | 'learn' | 'ask' (no tools)
    */
   /**
    * @param {{ onStep?: (step: { type: 'thinking' } | { type: 'tool', name: string }) => void, signal?: AbortSignal }} [hooks]
@@ -246,7 +245,8 @@ class AIAgent {
     // step up the ladder when the caller says the previous try failed
     // (context.escalate), or whatever answered last time when offline.
     let escalation = Math.max(0, Math.min(3, Math.floor(Number(context.escalate) || 0)));
-    const kind = ['plan', 'debug', 'ask'].includes(mode) ? mode : 'agent';
+    // Impulse Cloud calls the read-only kind of work 'plan'.
+    const kind = mode === 'learn' ? 'plan' : mode === 'ask' ? 'ask' : 'agent';
     if (this.router) {
       const routed = await this.chooseModel(kind, { escalate: escalation });
       if (routed) this.useModel(routed);
@@ -359,7 +359,7 @@ class AIAgent {
     const chatOptions = {
       temperature: this.config.temperature,
       max_tokens: this.config.max_tokens,
-      effort: mode === 'ask' || mode === 'plan' ? 'medium' : 'high',
+      effort: mode === 'ask' || mode === 'learn' ? 'medium' : 'high',
       tools: toolsForMode,
       taskId,
     };
@@ -506,7 +506,10 @@ class AIAgent {
         step({ type: 'tool', name: String(toolCall.name || '') });
         const startTime = Date.now();
         let result;
-        if (toolCall.name === 'load_tools') {
+        if (mode === 'learn' && !toolsForMode.some((t) => t.name === toolCall.name)) {
+          // Learn never changes anything, whatever the model asks for.
+          result = { success: false, tool: toolCall.name, error: 'Not available in Learn. Explain it instead, or tell the user to switch to Build.' };
+        } else if (toolCall.name === 'load_tools') {
           // A pack joins the request's tools for the rest of the turn.
           const args = typeof toolCall.arguments === 'string' ? safeJson(toolCall.arguments) : (toolCall.arguments || {});
           const pack = String(args.pack || '');
@@ -514,7 +517,7 @@ class AIAgent {
           chatOptions.tools = [...chatOptions.tools, ...extra];
           result = extra.length
             ? { success: true, tool: 'load_tools', loaded: extra.map((t) => t.name), note: 'These tools are available now; call them directly.' }
-            : { success: false, tool: 'load_tools', error: `Unknown or already loaded pack "${pack}". Packs: boards, memory, project, playground.` };
+            : { success: false, tool: 'load_tools', error: `Unknown or already loaded pack "${pack}". Packs: boards, memory, project.` };
         } else {
           result = await this.toolExecutor.execute(toolCall);
         }

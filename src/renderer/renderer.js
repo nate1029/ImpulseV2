@@ -10,6 +10,7 @@ import { baseFqbn, composeFqbn, effectiveChoices, suggestedChoices, loadChoices,
 import { ensureToolchain } from './setup.js';
 import { runSimulatorCheck, renderTestReport, renderVerifyCard, isSimulatableBoard, simulationContext } from './verify.js';
 import { boardForFqbn, simulationTarget, simulatedBoardsText } from './simulation/boards.js';
+import { boardFqbnNamed, boardInText, partsInText } from './simulation/prompt-parts.js';
 import { attachPinInsights } from './pin-insights.js';
 import { attachBreakpoints } from './breakpoints.js';
 import { setupSourceControl } from './source-control.js';
@@ -42,7 +43,7 @@ const state = window.state = {
     aiPanelWidth: 400,
     aiProviderConfigured: false,
     aiDemo: false,
-    aiMode: 'agent',
+    aiMode: 'build',
     aiModelSuggestion: null,
     aiTokensUsed: 0,       // cumulative input tokens this session
     aiCompacting: false,   // guard against concurrent compaction
@@ -94,10 +95,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     try {
         setupBuildStream();
-        // Chat mode hides the IDE, so the board picker lives outside it.
+        // The board picker is a dialog of its own, outside the engine's hidden panels.
         const boardModal = document.getElementById('boardPortModal');
         if (boardModal) document.body.appendChild(boardModal);
-        setupShellSwitch();
         // Theme and account wiring needs nothing loaded: usable while the boards load.
         setupFooterThemeToggle();
         setupAccountButton();
@@ -115,16 +115,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (state.activePanel === 'debug') updateDebugPanel();
             }
         });
-        // First run (or a missing core): offer to install the Arduino tools.
-        await ensureToolchain();
-        await checkArduinoCLI();
-        await loadBoards();
-        await loadPorts();
-        await restoreAIPreferences();
-        await ensureAIModel({ quiet: true });
+        restoreAIPreferences();
         window.electronAPI.cloud.onStatus(followAccount);
-        await restoreSession();
 
+        // Listen first, load second: the menu, the serial port and the agent's
+        // edits work while the boards are still loading.
         setupNativeMenuListener();
         setupActivityBar();
         setupSidebarCollapse();
@@ -134,7 +129,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         setupUIStateSync();
         setupOutputTabs();
         setupKeyboardShortcuts();
-        syncDropdowns();
         setupAIPanelOverlay();
         setupAIPanelResize();
         setupChatOrb();
@@ -155,9 +149,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             getFolder: () => state.folderRoot || (state.currentFile ? state.currentFile.replace(/[/\\][^/\\]+$/, '') : null),
             log: logToConsole
         });
-        if (state.currentFile) syncPlatformio(state.currentFile);
 
-        logToConsole('Impulse IDE initialized', 'info');
+        // Not waited for: a slow connection must not hold up the boards.
+        ensureAIModel({ quiet: true });
+        // First run (or a missing core): offer to install the Arduino tools.
+        await ensureToolchain();
+        await checkArduinoCLI();
+        await Promise.all([loadBoards(), loadPorts()]);
+        await restoreSession();
+        syncDropdowns();
+
+        logToConsole('Impulse initialized', 'info');
     } catch (err) {
         console.error('Impulse IDE init error:', err);
         const existing = document.getElementById('init-error-msg');
@@ -363,18 +365,8 @@ async function editClipboardAction(kind) {
     if (selected) await window.electronAPI.clipboard.writeText(selected);
 }
 
-// Menu actions that need the IDE's panels: in chat mode they open the IDE first.
-const IDE_MENU_ACTIONS = new Set([
-    'file-open', 'file-examples', 'file-save-as', 'view-scm', 'view-explorer', 'view-boards',
-    'sketch-upload-programmer', 'sketch-run-tests', 'sketch-compare-board', 'sketch-export-binary',
-    'sketch-include-library', 'sketch-add-tab', 'sketch-add-file', 'tools-archive', 'tools-manage-libs',
-    'tools-serial-plotter', 'tools-get-board-info', 'tools-pio-env', 'debug-start', 'debug-step-over',
-    'debug-step-into', 'debug-step-out', 'debug-run-to-cursor', 'debug-toggle-breakpoint',
-    'debug-clear-breakpoints'
-]);
-
-/** Chat mode's version of a menu action. Returns true when it was handled. */
-function chatModeMenuAction(action, payload) {
+/** Menu actions the chat window answers itself. Returns true when it was handled. */
+function shellMenuAction(action, payload) {
     const shell = window.impulse.shell;
     if (!shell) return false;
     switch (action) {
@@ -382,7 +374,6 @@ function chatModeMenuAction(action, payload) {
             shell.newChat();
             return true;
         case 'file-open-folder':
-        case 'file-sketchbook':
             shell.openFolder();
             return true;
         case 'file-open-recent':
@@ -391,8 +382,20 @@ function chatModeMenuAction(action, payload) {
         case 'file-close':
             shell.closeBench();
             return true;
+        case 'file-examples':
+            shell.openExamples();
+            return true;
         case 'view-ai':
             shell.focusComposer();
+            return true;
+        case 'view-code':
+            shell.openBench('code');
+            return true;
+        case 'view-files':
+            shell.openBench('files');
+            return true;
+        case 'tools-manage-libs':
+            shell.openLibraries();
             return true;
         case 'view-simulator':
             shell.toggleBench('sim');
@@ -411,18 +414,12 @@ function chatModeMenuAction(action, payload) {
             openBoardPortModal();
             return true;
         default:
-            if (!IDE_MENU_ACTIONS.has(action)) return false;
-            shell.setMode('ide');
             return false;
     }
 }
 
 async function handleMenuAction(action, payload) {
-    if (action === 'view-toggle-shell') {
-        window.impulse.shell?.setMode(inChatMode() ? 'ide' : 'vibe');
-        return;
-    }
-    if (inChatMode() && chatModeMenuAction(action, payload)) return;
+    if (shellMenuAction(action, payload)) return;
     switch (action) {
         // File
         case 'file-new':
@@ -490,7 +487,7 @@ async function handleMenuAction(action, payload) {
             const field = focusedTextField();
             if (field) field.select();
             else if (activeEditor()) activeEditor().execCommand('selectAll');
-            else if (inChatMode()) document.execCommand('selectAll');
+            else if (!activeEditor()) document.execCommand('selectAll');
             break;
         }
         case 'edit-goto-line':
@@ -1424,21 +1421,6 @@ function setupUpdater() {
         window.electronAPI.updater.install();
     });
     dismissBtn?.addEventListener('click', hideBanner);
-}
-
-/** The Chat | IDE switch in the IDE's top row. */
-function setupShellSwitch() {
-    const chat = document.getElementById('shellChatBtn');
-    const ide = document.getElementById('shellIdeBtn');
-    chat?.addEventListener('click', () => window.impulse.shell?.setMode('vibe'));
-    ide?.addEventListener('click', () => window.impulse.shell?.setMode('ide'));
-    const sync = () => {
-        const vibe = inChatMode();
-        chat?.setAttribute('aria-pressed', String(vibe));
-        ide?.setAttribute('aria-pressed', String(!vibe));
-    };
-    window.addEventListener('impulse:shell-changed', sync);
-    sync();
 }
 
 // ============================================
@@ -3685,55 +3667,8 @@ async function restoreSession() {
         ].filter(p => typeof p === 'string' && p);
         if (legacyFolders.length) await window.electronAPI.workspace?.migrateLegacySession(legacyFolders);
 
-        // Restore folder: only if path still exists (list succeeds)
-        if (session.folderPath && typeof session.folderPath === 'string') {
-            const res = await window.electronAPI.folder.list(session.folderPath);
-            if (res.success && res.entries) {
-                state.folderRoot = session.folderPath;
-                state.expandedDirs.clear();
-                const label = document.getElementById('folderLabel');
-                const name = session.folderPath.split(/[/\\]/).pop() || session.folderPath;
-                if (label) {
-                    label.innerHTML = `<span class="folder-icon">${ICONS.folder}</span><span>${escapeHtml(name)}</span>`;
-                }
-                await renderFileTree(session.folderPath);
-            }
-            // If folder not available: do nothing, boot as is (no folder open)
-        }
-
-        // Restore open tabs — re-read each file from disk, skip any that are gone.
-        // Build the openFiles array directly (NOT via addOrFocusFile, whose
-        // "save current tab before switching" would read the still-empty editor
-        // and overwrite earlier tabs' content — the file-wipe bug).
-        if (Array.isArray(session.openFiles) && session.openFiles.length > 0) {
-            const restored = [];
-            for (const f of session.openFiles) {
-                if (!f || !f.path) continue;
-                try {
-                    const fr = await window.electronAPI.file.read(f.path);
-                    if (fr && fr.success) {
-                        restored.push({
-                            path: f.path,
-                            content: fr.content,
-                            name: f.name || f.path.split(/[/\\]/).pop()
-                        });
-                    }
-                } catch (_) { /* file unreadable — skip */ }
-            }
-            if (restored.length > 0) {
-                showEditor();
-                state.openFiles = restored;
-                // activeTabIndex = -1 so switchToTab's "save current" is a no-op
-                // (nothing to clobber), then it loads the chosen tab's content.
-                state.activeTabIndex = -1;
-                renderFileTabs();
-                const savedIdx = session.activeTabIndex;
-                const idx = (typeof savedIdx === 'number' && savedIdx >= 0 && savedIdx < restored.length)
-                    ? savedIdx
-                    : restored.length - 1;
-                switchToTab(idx);
-            }
-        }
+        // The window opens on a new chat, so no folder or file is reopened:
+        // the next build gets its own project instead of writing into the last one.
     } catch (e) {
         console.warn('Could not restore session', e);
     }
@@ -3747,16 +3682,10 @@ function saveAIPreferences() {
     }
 }
 
-async function restoreAIPreferences() {
+function restoreAIPreferences() {
     try {
         const raw = localStorage.getItem(AI_PREFS_KEY);
-        if (!raw) return;
-        const prefs = JSON.parse(raw);
-        if (prefs.mode && ['agent', 'plan', 'debug'].includes(prefs.mode)) {
-            state.aiMode = prefs.mode;
-            const modeSelect = document.getElementById('aiModeSelect');
-            if (modeSelect) modeSelect.value = prefs.mode;
-        }
+        state.aiMode = raw && JSON.parse(raw).mode === 'learn' ? 'learn' : 'build';
     } catch (e) {
         console.warn('Could not restore AI preferences', e);
     }
@@ -4110,9 +4039,7 @@ function recordAIUsage(data) {
 /** A fresh conversation: the AI forgets this one, and the starters come back. */
 async function newChat() {
     stopAIMessage();
-    // Chat mode keeps the list of chats: the IDE's New chat starts a new one there too.
-    if (window.impulse.chatLog) await window.impulse.chatLog.startNew();
-    else await window.electronAPI.ai.clearHistory?.().catch(() => {});
+    await window.electronAPI.ai.clearHistory?.().catch(() => {});
     clearIdeChat();
     const input = document.getElementById('aiInput');
     if (input) input.focus({ preventScroll: true });
@@ -4140,10 +4067,6 @@ async function sendAIMessage() {
         chatOrb?.shake();
         return;
     }
-    if (window.impulse.chatLog?.busy) {
-        updateAIStatus('Wait for the answer in chat mode, or stop it there first.');
-        return;
-    }
 
     if (!state.aiProviderConfigured && !await ensureAIModel({ pendingPrompt: message })) return;
 
@@ -4153,8 +4076,7 @@ async function sendAIMessage() {
     addAIMessage('user', message, false, false, snapId);
 
     const context = buildAIContext();
-    const mode = state.aiMode || 'agent';
-    window.impulse.chatLog?.user(message, { snapshot: snapId, mode });
+    const mode = state.aiMode;
 
     // Agent turns can legitimately take minutes; the orb shows each step
     // (the SDK enforces the real network timeout).
@@ -4175,7 +4097,6 @@ async function sendAIMessage() {
     };
 
     const after = (result) => {
-        window.impulse.chatLog?.assistant(result, { mode });
         if (!result.ok) {
             logToConsole(`AI Error: ${result.content}`, 'error');
             return;
@@ -4184,7 +4105,7 @@ async function sendAIMessage() {
         const editedCode = (data.toolResults || []).some(t => t && t.success && CODE_EDIT_TOOLS.has(t.tool));
         if (editedCode) {
             verifyAiEdit();
-        } else if (mode === 'agent' || mode === 'debug') {
+        } else if (mode === 'build') {
             // The answer carries the whole sketch instead of editing the file: write it in for the user.
             applyAnswerCode(result.content).then((applied) => {
                 if (!applied) return;
@@ -5285,6 +5206,12 @@ function setButtonState(buttonId, disabled, text) {
 let simManager = null;
 let simActive = false;
 
+/** The simulator, once it is up (it starts a moment after the window). */
+const simReady = () => new Promise((resolve) => {
+    const look = () => (simManager ? resolve(simManager) : setTimeout(look, 50));
+    look();
+});
+
 function setupSimulation() {
     const simView = document.getElementById('simView');
     const simEditorSlot = document.getElementById('simEditorSlot');
@@ -5350,15 +5277,7 @@ window.impulse = {
         return true;
     },
     showSimulator() {
-        // Chat mode shows the simulator in its side panel.
-        if (inChatMode() && window.impulse.shell) {
-            window.impulse.shell.openBench('sim');
-            return;
-        }
-        const view = document.getElementById('simView');
-        if (simActive && view && view.style.display === 'flex') return;
-        simActive = false;
-        toggleSimView();
+        window.impulse.shell?.openBench('sim');
     }
 };
 
@@ -5435,22 +5354,16 @@ function toggleSimView() {
 // ============================================
 // Chat mode bridge (window.impulse)
 // ============================================
-// Chat mode (src/renderer/vibe) is the default view. It drives the same
-// editor, board, serial port, simulator and agent as the IDE through these
-// calls, so both views always show the same state.
+// The window (src/renderer/vibe) drives the editor, board, serial port,
+// simulator and agent in this file through these calls.
 
-function inChatMode() {
-    return document.documentElement.dataset.shell === 'vibe';
-}
-
-/** Chat mode's code panel: a second editor on the IDE editor's document. */
+/** The code panel: a second editor on this file's editor document. */
 let linkedEditor = null;
 
-/** The editor an edit goes to: the focused one; else the IDE's, or in chat mode the code panel's while it shows. */
+/** The editor an edit goes to: the focused one, else the code panel's while it shows. */
 function activeEditor() {
     const focused = document.activeElement?.closest?.('.CodeMirror')?.CodeMirror;
     if (focused) return focused;
-    if (!inChatMode()) return state.editor;
     return linkedEditor && linkedEditor.getWrapperElement().offsetParent !== null ? linkedEditor : null;
 }
 
@@ -5563,47 +5476,15 @@ async function verifyInSimulator() {
     }
 }
 
-/** Show chat mode's conversation in the IDE's chat panel. */
-function renderIdeChat(messages) {
-    const container = document.getElementById('aiMessages');
-    if (!container || chatOrb?.busy()) return;
-    if (!messages?.length) {
-        if (!container.querySelector('.ai-welcome')) clearIdeChat();
-        return;
-    }
-    container.innerHTML = '';
-    for (const m of messages) {
-        if (m.role === 'user') {
-            addAIMessage('user', m.text, false, false, m.snapshot || null);
-        } else if (m.role === 'assistant') {
-            container.appendChild(buildAnswerMessage({ ok: m.ok, stopped: m.stopped, content: m.text }));
-        } else if (m.role === 'card' && m.kind === 'verify' && m.result) {
-            container.appendChild(renderVerifyCard(m.result, {
-                onFix: (failures) => {
-                    const input = document.getElementById('aiInput');
-                    if (!input) return;
-                    input.value = `The simulator check failed:\n${failures.join('\n')}\nFix the sketch so it compiles and these checks pass.`;
-                    sendAIMessage();
-                }
-            }));
-        }
-    }
-    container.scrollTop = container.scrollHeight;
-    chatOrb?.refresh();
-}
-
 Object.assign(window.impulse, {
     ai: {
         info: () => ({
             mode: state.aiMode,
             ready: state.aiProviderConfigured,
         }),
-        busy: () => !!chatOrb?.busy(),
         ensureModel: readyAIModel,
         setMode(mode) {
-            state.aiMode = ['agent', 'plan', 'debug'].includes(mode) ? mode : 'agent';
-            const select = document.getElementById('aiModeSelect');
-            if (select) select.value = state.aiMode;
+            state.aiMode = mode === 'learn' ? 'learn' : 'build';
             saveAIPreferences();
         },
         context: buildAIContext,
@@ -5739,6 +5620,18 @@ Object.assign(window.impulse, {
             return res?.success ? res.data : [];
         },
         clear: () => window.electronAPI.serial.clear().catch(() => {}),
+        /** Draw the numbers that arrive inside `host`; null stops drawing. */
+        plotInto(host) {
+            const plot = document.getElementById('plotterOutput');
+            if (!plot) return;
+            plot.classList.toggle('active', !!host);
+            if (host) {
+                if (plot.parentElement !== host) host.append(plot);
+                startPlotterRendering();
+            } else {
+                stopPlotterRendering();
+            }
+        },
         onState(fn) {
             const handler = () => fn(serialState());
             window.addEventListener('impulse:serial-state', handler);
@@ -5746,7 +5639,7 @@ Object.assign(window.impulse, {
         },
     },
     sim: {
-        /** Show the simulator inside chat mode's side panel. */
+        /** Show the simulator inside the side panel. */
         mountInto(host) {
             const panel = document.getElementById('simPanel');
             if (!panel || !host) return;
@@ -5756,7 +5649,7 @@ Object.assign(window.impulse, {
             }
             simManager?.onShow?.();
         },
-        /** Put it back in the IDE. */
+        /** The side panel closed: keep the simulator out of sight. */
         restore() {
             const panel = document.getElementById('simPanel');
             const view = document.getElementById('simView');
@@ -5765,6 +5658,29 @@ Object.assign(window.impulse, {
             if (simActive) requestAnimationFrame(() => simManager?.fit());
         },
         fit: () => simManager?.fit(),
+        /** A build starts: the selected board and the parts the message names, before the agent has answered. */
+        async preview(text) {
+            const manager = await simReady();
+            const chosen = boardForFqbn(state.selectedBoard)?.id;
+            const named = boardInText(text);
+            return manager.showParts({ board: chosen || named || null, parts: partsInText(text), guess: true });
+        },
+        /** The agent named the board and the parts it will use. Resolves with what is on the canvas and what is not simulated. */
+        async showParts({ board = null, parts = [], rewire = false } = {}) {
+            const manager = await simReady();
+            const target = board ? boardForFqbn(board) || boardForFqbn(boardFqbnNamed(board)) : null;
+            const selected = boardForFqbn(state.selectedBoard);
+            // The board the agent names becomes the one the sketch is compiled for,
+            // unless the selected one is the same board under another name.
+            const same = !board || (target && selected?.id === target.id);
+            const boardReady = same ? !!state.selectedBoard : chooseBoard(board) || chooseBoard(target?.fqbn);
+            const shown = await manager.showParts({ board: target?.id || selected?.id || null, parts, rewire });
+            return { ...shown, selectedBoard: state.selectedBoard || null, boardReady };
+        },
+        /** The code is written: wire the parts it uses. False when there is nothing to wire. */
+        async wire() {
+            return (await simReady()).wireFromCode();
+        },
         /** What is wired on the canvas (the same facts the agent is given). */
         facts: () => simManager?.circuitFacts?.() || null,
         /** The gallery of ready-made sketches with their circuits. */
@@ -5791,25 +5707,11 @@ Object.assign(window.impulse, {
     },
     tools: {
         open(name) {
-            const ide = () => window.impulse.shell?.setMode('ide');
-            const panel = (id) => {
-                ide();
-                if (state.sidebarCollapsed) toggleSidebar();
-                switchPanel(id);
-            };
-            if (name === 'libraries') panel('libraries');
-            else if (name === 'boards') panel('boards');
-            else if (name === 'examples') { ide(); setTimeout(showExamplesDropdown, 30); }
-            else if (name === 'plotter') { ide(); handleMenuAction('tools-serial-plotter'); }
-            else if (name === 'output') { ide(); showOutputTab('console'); }
-            else if (name === 'preferences') showPreferences();
+            if (name === 'preferences') showPreferences();
             else if (name === 'report') reportProblem();
         },
     },
     theme: {
         toggle: () => setTheme(document.documentElement.dataset.theme === 'light'),
-    },
-    ideChat: {
-        render: renderIdeChat,
     },
 });

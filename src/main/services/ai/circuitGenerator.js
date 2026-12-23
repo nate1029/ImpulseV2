@@ -69,7 +69,7 @@ ids: short lowercase (led1, btn1, r1, pot1, servo1, lcd1). Every connection endp
  * Generate a circuit spec for the given sketch using the active AI provider.
  * @param {import('./agent')} aiAgent
  * @param {string} sketchCode
- * @param {{ board?: string, catalog?: string }} [options]
+ * @param {{ board?: string, catalog?: string, parts?: string[] }} [options]  parts: "id: type" already on the canvas
  * @returns {Promise<{success: boolean, circuit?: object, error?: string}>}
  */
 async function generateCircuit(aiAgent, sketchCode, options = {}) {
@@ -80,9 +80,12 @@ async function generateCircuit(aiAgent, sketchCode, options = {}) {
     return { success: false, error: 'The editor is empty — write or open a sketch first.' };
   }
 
+  const placed = options.parts?.length
+    ? `These parts are already on the canvas (id: type). Keep the id and type of each one the sketch uses, leave out the ones it does not use, and add what is missing:\n${options.parts.join('\n')}\n\n`
+    : '';
   const messages = [
     { role: 'system', content: systemPrompt(options.board, options.catalog) },
-    { role: 'user', content: `Generate the circuit for this Arduino sketch:\n\n${sketchCode}` },
+    { role: 'user', content: `${placed}Generate the circuit for this Arduino sketch:\n\n${sketchCode}` },
   ];
 
   let raw;

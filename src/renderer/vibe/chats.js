@@ -39,7 +39,7 @@ export function createChats(api = window.electronAPI) {
   let hidden = new Set();
 
   function blank() {
-    return { id: null, title: 'New chat', project: null, mode: 'agent', model: null, status: null, preview: '', messages: [], createdAt: Date.now() };
+    return { id: null, title: 'New chat', project: null, mode: 'build', model: null, status: null, preview: '', messages: [], createdAt: Date.now() };
   }
 
   const emit = (what) => listeners.forEach((fn) => fn(what));

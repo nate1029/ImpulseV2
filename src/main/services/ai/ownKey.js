@@ -33,7 +33,7 @@ class OwnKey {
       try {
         // ponytail: strips a BOM; PowerShell's `echo > file` writes UTF-16, so decode that too.
         const buf = fs.readFileSync(this.envFile);
-        const text = (buf[0] === 0xff && buf[1] === 0xfe ? buf.toString('utf16le') : buf.toString('utf8')).replace(/^﻿/, '');
+        const text = (buf[0] === 0xff && buf[1] === 0xfe ? buf.toString('utf16le') : buf.toString('utf8')).replace(/^\uFEFF/, '');
         const line = text.split(/\r?\n/).find((l) => /^(OPENAI|ANTHROPIC)_API_KEY=/.test(l));
         const key = line?.split('=').slice(1).join('=').trim().replace(/^["']|["']$/g, '');
         if (key) return { key, source: 'env' };

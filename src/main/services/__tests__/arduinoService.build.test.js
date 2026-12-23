@@ -139,6 +139,34 @@ describe('ArduinoService build jobs', () => {
     expect(events[events.length - 1]).toMatchObject({ phase: 'done', ok: true, kind: 'upload', port: '/dev/cu.usbmodem1101' });
   });
 
+  it('shows an upload bar while it is drawn, and does not compile an unchanged sketch again', async () => {
+    const events = [];
+    service.jobs.on('event', (e) => events.push(e));
+    service.listPorts = async () => [{ port: 'COM3' }];
+    const upload = () => fakeProcess([
+      ['err', 'avrdude: AVR device initialized and ready to accept instructions\n\nReading | '],
+      ['err', '################################################## | 100% 0.00s\n'],
+      ['err', 'avrdude: writing flash (924 bytes):\n\nWriting | ##########'],
+      ['err', '##########'],
+      ['err', '############################## | 100% 0.15s\n'],
+      ['out', '\rWriting at 0x00010000 [==>   ]  33.3% 65536/196608 bytes...'],
+      ['out', '\rWriting at 0x00020000 [====> ]  66.7% 131072/196608 bytes...'],
+      ['exit', 0],
+    ]);
+    spawn.mockImplementationOnce(() => fakeProcess(UNO_OK)).mockImplementationOnce(upload).mockImplementationOnce(upload);
+    expect((await service.compile(sketch, 'arduino:avr:uno')).success).toBe(true);
+    expect((await service.upload(sketch, 'arduino:avr:uno', 'COM3')).success).toBe(true);
+    expect(events.filter((e) => e.phase === 'progress').map((e) => e.percent)).toEqual([20, 40, 100, 33, 66]);
+    const second = await service.upload(sketch, 'arduino:avr:uno', 'COM3');
+    expect(second.memory.flash.used).toBe(924); // the memory summary of the build it sent
+    expect(spawn.mock.calls.map((c) => c[1][0])).toEqual(['compile', 'upload', 'upload']);
+    // Edited: compiled again.
+    fs.writeFileSync(sketch, 'void setup(){} void loop(){ delay(1); }');
+    spawn.mockImplementationOnce(() => fakeProcess(UNO_OK)).mockImplementationOnce(upload);
+    await service.upload(sketch, 'arduino:avr:uno', 'COM3');
+    expect(spawn.mock.calls.map((c) => c[1][0]).slice(3)).toEqual(['compile', 'upload']);
+  });
+
   it('explains an upload that cannot sync with the board', async () => {
     service.listPorts = async () => [{ port: '/dev/cu.usbserial-1' }];
     spawn

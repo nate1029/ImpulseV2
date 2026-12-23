@@ -22,6 +22,7 @@ export const COPY = {
 
 /** The orb's label and light program (0-3) for each agent step. */
 const TOOL_STEPS = {
+  show_parts: ['Placing the parts', 1],
   get_editor_code: ['Reading the sketch', 1],
   get_current_state: ['Reading the sketch', 1],
   get_current_sketch_path: ['Reading the sketch', 1],

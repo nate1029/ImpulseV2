@@ -59,14 +59,14 @@ describe('parseOrDefault', () => {
     expect(result.ok).toBe(false);
   });
 
-  it('ai:process-query defaults mode to agent', () => {
+  it('ai:process-query defaults mode to build', () => {
     const result = parseOrDefault(schemas.aiProcessQuery, { query: 'hello' });
     expect(result.ok).toBe(true);
-    expect(result.data.mode).toBe('agent');
+    expect(result.data.mode).toBe('build');
   });
 
-  it('ai:process-query accepts ask and debug modes', () => {
-    expect(parseOrDefault(schemas.aiProcessQuery, { query: 'q', mode: 'ask' }).data.mode).toBe('ask');
-    expect(parseOrDefault(schemas.aiProcessQuery, { query: 'q', mode: 'debug' }).data.mode).toBe('debug');
+  it('ai:process-query takes build and learn, nothing else', () => {
+    expect(parseOrDefault(schemas.aiProcessQuery, { query: 'q', mode: 'learn' }).data.mode).toBe('learn');
+    expect(parseOrDefault(schemas.aiProcessQuery, { query: 'q', mode: 'debug' }).ok).toBe(false);
   });
 });
