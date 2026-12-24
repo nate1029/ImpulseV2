@@ -211,13 +211,6 @@ class SerialMonitor extends EventEmitter {
   }
 
   /**
-   * Check if connected (method version for compatibility)
-   */
-  isConnectedStatus() {
-    return this.isConnected;
-  }
-
-  /**
    * Get current baud rate
    */
   getBaudRate() {
@@ -402,17 +395,12 @@ class SerialMonitor extends EventEmitter {
     }
   }
 
-  /**
-   * Enable/disable auto-reconnect
-   */
+  /** Whether an unplugged port is opened again when it comes back. */
   setAutoReconnect(enabled) {
     this._autoReconnect = enabled;
-    if (!enabled) {
-      this._stopReconnect();
-    }
+    if (!enabled) this._stopReconnect();
   }
 }
 
 module.exports = SerialMonitor;
 module.exports.samePort = samePort;
-

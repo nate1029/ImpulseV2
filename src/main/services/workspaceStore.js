@@ -71,10 +71,6 @@ class WorkspaceStore extends EventEmitter {
     return approved;
   }
 
-  /** A folder may be reopened from the menu only if it's on the recent list. */
-  isRecent(folderPath) {
-    return this.getRecent().includes(path.resolve(folderPath));
-  }
 }
 
 module.exports = WorkspaceStore;

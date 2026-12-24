@@ -5,7 +5,7 @@
 //     connections: [["uno:13", "led1:A", "green", ["v-9.6", "h19.2", "*"]], …] }
 
 import { partDef, resolvePartType, savedType, PARTS } from './parts/catalog.js';
-import { boardByTag, boardPinNumber, BOARDS } from './boards.js';
+import { boardByTag, boardPinNumber } from './boards.js';
 import { PART_PINS } from './parts/pins.js';
 import { breadboardPins, breadboardHole } from './parts/modules.js';
 
@@ -227,8 +227,6 @@ const POWER_EQUIVALENTS = {
   RUN: ['RUN', 'RESET'],
   RESET: ['RESET', 'RUN'],
 };
-
-export const BOARD_TAGS = Object.values(BOARDS).map(b => b.tag);
 
 // ── Breadboard plugging without a DOM ────────────────────────────────────────
 

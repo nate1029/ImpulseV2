@@ -1,5 +1,5 @@
 // Impulse Cloud as one Hono app. Used by the Vercel entry (src/index.js) and
-// the local server (scripts/serve.js).
+// the local server (scripts/serve.js). The pages are the website (website/).
 
 import { Hono } from 'hono';
 import { createAuth } from './auth.js';
@@ -80,10 +80,6 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.post('/admin/api/requests/:id', (c) => admin.decide(c.req.raw, c.req.param('id')));
   app.get('/admin/api/audit', (c) => admin.audit(c.req.raw));
   app.get('/admin/api/learning', (c) => admin.learning(c.req.raw));
-
-  app.get('/', (c) => c.redirect(config.websiteURL, 302));
-  // Folder pages without the trailing slash (/admin → /admin/).
-  for (const page of ['account', 'admin', 'privacy', 'sign-in']) app.get(`/${page}`, (c) => c.redirect(`/${page}/`, 301));
 
   if (staticFiles) app.use('*', staticFiles);
 

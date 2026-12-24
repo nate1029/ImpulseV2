@@ -1,0 +1,46 @@
+/* /account/ for someone who is signed in: the same flat blocks as the home page. */
+.who-email { overflow: hidden; min-width: 0; color: #d0d0d6; font-size: 15.5px; text-overflow: ellipsis; white-space: nowrap; margin-right: 6px; }
+.member-page { --pad: clamp(16px, 4vw, 64px); background: #fff; }
+.greeting { background: var(--coal); }
+.greeting canvas { display: block; width: 100%; height: clamp(170px, 30svh, 300px); }
+.banner { padding: 14px var(--pad); background: var(--coal); color: #fff; font-size: 16px; text-align: center; text-wrap: balance; }
+
+.get { padding: clamp(48px, 6vw, 92px) var(--pad); background: var(--sun); scroll-margin-top: 0; }
+.get h1 { font-size: clamp(44px, 7vw, 110px); line-height: 0.98; font-weight: 800; letter-spacing: -0.05em; }
+.version { max-width: 46em; margin-top: 20px; font-size: 17.5px; line-height: 1.5; text-wrap: pretty; }
+.version a { color: inherit; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.systems { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 38px; }
+.system { display: grid; align-content: start; gap: 10px; padding: 24px; border: 3px solid var(--coal); border-radius: var(--r-window); }
+.system h2 { margin-bottom: 8px; font-size: 30px; line-height: 1; font-weight: 800; letter-spacing: -0.04em; }
+.system p { margin-top: 8px; font-size: 15px; line-height: 1.5; text-wrap: pretty; }
+.file { display: flex; align-items: center; gap: 14px; min-height: 66px; padding: 10px 20px; border: 2px solid var(--coal); border-radius: 99px; color: var(--coal); }
+.file:hover { background: #fff; text-decoration: none; }
+.file .ico { flex: none; width: 22px; height: 22px; stroke-width: 2.2; }
+.file strong { display: block; font-size: 17.5px; line-height: 1.2; font-weight: 700; }
+.file small { font-size: 14px; }
+/* The visitor's own system comes first and stands out. */
+.mine { background: var(--coal); color: #fff; }
+.mine h2 { color: var(--sun); }
+.mine .file { border-color: var(--sun); background: var(--sun); }
+.mine .file:hover { border-color: #fff; background: #fff; }
+
+.credits { display: grid; grid-template-columns: 1fr 1.1fr; gap: 56px clamp(36px, 6vw, 96px); padding: clamp(56px, 7vw, 104px) var(--pad); font-size: 17px; }
+.credits h2 { margin-bottom: 16px; font-size: clamp(27px, 2.7vw, 38px); line-height: 1.05; font-weight: 800; letter-spacing: -0.04em; }
+.left { font-size: clamp(76px, 11vw, 170px); line-height: 0.92; font-weight: 800; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
+#plan { max-width: 30em; margin-top: 20px; color: var(--v-text-2); text-wrap: pretty; }
+#again { margin-top: 16px; }
+#more textarea { height: auto; padding: 14px 18px; line-height: 1.45; resize: vertical; }
+#more .btn { margin-top: 12px; min-height: 52px; padding: 0 26px; font-size: 17px; }
+#sent { margin-top: 12px; color: var(--v-text-2); }
+.used { grid-column: 1 / -1; }
+.used table { width: 100%; max-width: 640px; border-collapse: collapse; }
+.used th, .used td { padding: 12px 0; border-bottom: 1px solid var(--v-line); text-align: left; font-weight: 400; }
+.used th { color: var(--v-text-3); }
+.used :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.end { display: flex; justify-content: space-between; gap: 24px; padding: 26px var(--pad); background: var(--coal); }
+.end a { padding: 8px 0; color: #d0d0d6; text-decoration: underline; text-underline-offset: 3px; }
+.greeting, .end { --v-focus: var(--sun); }
+
+@media (max-width: 960px) { .systems { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .credits { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .system { padding: 20px 16px; } .top .wrap .who-email { display: none; } }

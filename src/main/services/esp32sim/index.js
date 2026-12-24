@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { Esp32Session } = require('./session');
-const { Esp32SimBuilder } = require('./build');
+const { Esp32SimBuilder, RUNS_ON } = require('./build');
 const { QemuManager } = require('./qemu');
 
 const MAX_SESSIONS = 4;
@@ -33,6 +33,12 @@ class Esp32Simulator extends EventEmitter {
 
   chipOf(fqbn) {
     return this.builder.chipOf(fqbn);
+  }
+
+  /** Compile a board's core for the simulator ahead of its first sketch, when it can be simulated here. */
+  async warm(fqbn) {
+    const chip = await this.chipOf(fqbn);
+    if (chip && this.emulatorStatus(RUNS_ON[chip] || chip).installed) await this.builder.warm(fqbn);
   }
 
   emulatorStatus(chip) {
@@ -101,6 +107,12 @@ class Esp32Simulator extends EventEmitter {
   stop(id) {
     this.sessions.get(id)?.stop();
     this.sessions.delete(id);
+  }
+
+  /** Everything off (the app is closing). */
+  shutdown() {
+    this.builder.stop();
+    this.stopAll();
   }
 
   stopAll() {

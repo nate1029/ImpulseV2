@@ -29,6 +29,10 @@ function register(ipcMain, ctx) {
     return sim.chipOf(fqbn);
   }));
 
+  ipcMain.on('esp32sim:warm', (event, fqbn) => {
+    if (typeof fqbn === 'string' && fqbn.length <= 300) sim.warm(fqbn).catch(() => {});
+  });
+
   ipcMain.handle('esp32sim:status', withDebugLog('esp32sim:status', async (event, c) => {
     try {
       return { success: true, data: sim.emulatorStatus(chip(c)) };

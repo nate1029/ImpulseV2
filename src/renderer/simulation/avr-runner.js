@@ -522,11 +522,6 @@ export class AvrRunner {
     this._pushAnalog();
   }
 
-  /** Back-compat: ADC channel from a 0-1023 reading. */
-  setAnalogPin(channel, value) {
-    this.setAnalogVoltage(channel, (Math.max(0, Math.min(1023, value)) / 1023) * 5);
-  }
-
   /** Apply a voltage to an Arduino pin: ADC channel if it has one, digital level otherwise. */
   setPinVoltage(pin, volts) {
     const entry = this.board.byPin.get(pin);

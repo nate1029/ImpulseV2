@@ -67,7 +67,9 @@ async function download(url, sha256, file = path.join(downloads, path.basename(u
   if (fs.existsSync(file) && verify()) return file;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   log(`downloading ${path.basename(url)}`);
-  const res = await fetch(url);
+  // The compiler runs block this process for a minute, so a kept connection is often dead by now.
+  let res;
+  for (let left = 3; !res; left--) res = await fetch(url).catch((err) => { if (left <= 1) throw err; });
   if (!res.ok) throw new Error(`Download failed (${res.status}) from ${url}`);
   fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
   if (!verify()) {

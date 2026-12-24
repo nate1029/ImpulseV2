@@ -4,32 +4,12 @@
    Depot green is reserved for Run / live / success.
    ═══════════════════════════════════════════════════════════════════════ */
 
-.sim-view {
-  display: none;
-  flex: 1;
-  min-height: 0;
-  flex-direction: row;
-  background: var(--ds-canvas);
-}
-.sim-view.active { display: flex; }
-
-#simEditorSlot {
-  flex: 0 0 42%;
-  min-width: 280px;
-  border-right: 1px solid var(--ds-line);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 #simPanel {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-
-.hidden-for-sim { display: none !important; }
 
 /* ── Stage and canvas ─────────────────────────────────────────────────── */
 
@@ -616,16 +596,18 @@
 
 /* ── Inspector ────────────────────────────────────────────────────────── */
 
+/* The bar of a selection: one line over the bottom of the canvas. */
 .sim-inspector {
   position: absolute;
   z-index: 40;
-  top: 54px;
-  right: 12px;
+  left: 50%;
   bottom: 56px;
-  width: 288px;
+  transform: translateX(-50%);
   max-width: calc(100% - 24px);
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 12px;
   background: var(--ds-surface-1);
   border: 1px solid var(--ds-line);
   border-radius: 12px;
@@ -634,13 +616,33 @@
   font-family: var(--font-ui);
 }
 .sim-inspector[hidden] { display: none; }
-.sim-stage:has(.sim-hud:not([hidden])) .sim-inspector { top: 54px; }
+/* Its settings: a panel in the corner, as tall as it needs, that leaves the circuit in view. */
+.sim-inspector.open {
+  left: auto;
+  right: 12px;
+  transform: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 256px;
+  max-height: min(380px, 62%);
+  padding: 0;
+}
+.sim-insp-name { min-width: 0; margin-right: 6px; overflow: hidden; color: var(--ds-text); font: 550 12.5px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.sim-inspector .sim-icon-btn { flex: none; }
+.sim-inspector .sim-icon-btn.danger:hover { color: var(--ds-danger); }
+.sim-insp-open { flex: none; margin-left: 2px; }
+.sim-inspector:not(.open) .sim-insp-status { min-width: 0; margin: 0 4px 0 0; padding: 4px 8px; }
+.sim-inspector:not(.open) .sim-insp-status[hidden] { display: none; }
+.sim-inspector:not(.open) .sim-insp-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-inspector:not(.open) .sim-swatches { flex: none; flex-wrap: nowrap; margin-right: 4px; }
+.sim-inspector:not(.open) .sim-swatch { width: 18px; height: 18px; }
 
 .sim-insp-head {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 12px 10px 8px 14px;
+  gap: 2px;
+  padding: 10px 8px 6px 14px;
 }
 .sim-insp-titles { flex: 1; min-width: 0; }
 .sim-insp-title { color: var(--ds-text); font: 590 14px/1.3 var(--font-ui); letter-spacing: -0.01em; }
@@ -661,14 +663,15 @@
 .sim-insp-status[hidden] { display: none; }
 
 .sim-insp-desc {
-  margin: 0;
-  padding: 0 14px 10px;
+  margin: 6px 0 10px;
   color: var(--ds-text-3);
   font: 12.5px/1.5 var(--font-ui);
-  border-bottom: 1px solid var(--ds-line);
 }
+.sim-insp-about { margin-top: 12px; }
+.sim-insp-about summary { color: var(--ds-text-3); font: 12.5px var(--font-ui); cursor: pointer; }
+.sim-insp-about summary:hover { color: var(--ds-text); }
 
-.sim-insp-body { flex: 1; overflow-y: auto; padding: 4px 14px 14px; }
+.sim-insp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 14px; }
 .sim-insp-section {
   margin: 14px 0 6px;
   color: var(--ds-text-4);
@@ -744,15 +747,6 @@
 .sim-insp-lib { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ds-text-2); font: 12.5px var(--font-ui); }
 .sim-insp-lib-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-signal); font-size: 12px; }
 .sim-insp-lib-err { color: var(--ds-danger); font-size: 12px; }
-.sim-insp-tip { margin-top: 12px; color: var(--ds-text-4); font: 12px/1.5 var(--font-ui); }
-
-.sim-insp-actions {
-  display: flex;
-  gap: 2px;
-  padding: 8px;
-  border-top: 1px solid var(--ds-line);
-}
-.sim-insp-actions .sim-btn { flex: 1; padding: 0 6px; }
 
 .sim-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .sim-swatch {
@@ -1161,8 +1155,6 @@
 .sim-gallery-actions { display: flex; gap: 6px; }
 
 /* ── Animations ───────────────────────────────────────────────────────── */
-
-@keyframes sim-spin { to { transform: rotate(360deg); } }
 @keyframes sim-pulse { 50% { opacity: 0.45; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1176,7 +1168,6 @@
 
 @media (max-width: 760px) {
   .sim-tb-btn.labeled span { display: none; }
-  .sim-inspector { width: 250px; }
   .sim-picker-nav { display: none; }
 }
 

@@ -1,4 +1,6 @@
-import { validateCircuit, layoutCircuit, catalogText } from '../circuit-ai.js';
+import { validateCircuit, layoutCircuit, catalogText, boardText } from '../circuit-ai.js';
+import { BOARDS } from '../boards.js';
+import { systemPrompt } from '../../../main/services/ai/circuitGenerator.js';
 
 const uno = { id: 'uno', type: 'wokwi-arduino-uno' };
 
@@ -45,6 +47,21 @@ describe('validateCircuit', () => {
     });
     expect(res.ok).toBe(true);
     expect(res.circuit.parts[1].type).toBe('wokwi-lcd1602-parallel');
+  });
+});
+
+describe('the board the wiring is drawn for', () => {
+  it.each(Object.keys(BOARDS))('%s: the prompt names this board and no other', (id) => {
+    const prompt = systemPrompt(boardText(BOARDS[id]), 'catalog');
+    expect(prompt).toContain(`type "${BOARDS[id].tag}", id "${id}"`);
+    for (const other of Object.values(BOARDS)) if (other.id !== id) expect(prompt).not.toContain(`"${other.tag}"`);
+  });
+
+  it('gives header names, with the number a sketch uses where it differs', () => {
+    expect(boardText(BOARDS.esp32s3)).toContain('I2C: SDA = "8", SCL = "9"');
+    expect(boardText(BOARDS.esp32)).toContain('D21 (21 in code)');
+    expect(boardText(BOARDS.esp32)).toContain('I2C: SDA = "D21", SCL = "D22"');
+    expect(boardText(BOARDS.uno)).toContain('I2C: SDA = "A4", SCL = "A5"');
   });
 });
 

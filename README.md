@@ -1,6 +1,6 @@
 # Impulse
 
-**[impulse-ide.vercel.app](https://impulse-ide.vercel.app)** · [Releases](https://github.com/Meet-1010/Impulse-IDE-v2/releases) · [Changelog](CHANGELOG.md) · [Project record](docs/PROJECT.md)
+**[impulseide.vercel.app](https://impulseide.vercel.app)** · [Releases](https://github.com/nate1029/ImpulseV2/releases) · [Changelog](CHANGELOG.md) · [Project record](docs/PROJECT.md)
 
 An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the board should do: Impulse writes the sketch, wires the circuit, runs it in the simulator, checks it against hardware tests, and uploads it to the board. One chat, with the simulator beside it.
 
@@ -32,12 +32,15 @@ An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the boar
   The same tests run in CI with `impulse-test`, a single-file command-line runner that compiles, simulates with the sketch's circuit and writes JUnit/JSON reports: see [docs/TESTING.md](docs/TESTING.md).
 
 - **PlatformIO projects**: a folder with `platformio.ini` builds with PlatformIO Core (`pio`), its default environment.
-- **Pin-aware editor**: hover a pin to see what it's wired to. The gutter flags `digitalWrite` without `pinMode(OUTPUT)`, `analogWrite` on pins without PWM, pins 0/1 used alongside `Serial`, and (when a circuit exists) unwired pins or code that drives an input part.
-- **AI agent**: Impulse AI, through your account, reads and edits the sketch, compiles, uses the serial monitor and knows the selected board's real pins and limits. Which model answers is decided on the server per kind of work, cheapest first, climbing when a turn fails. Every AI code change is run in the simulator automatically and gets a pass/fail card with a "Fix it" button. Uploading to a real board always asks for your approval.
+- **AI agent**: Impulse AI, through your account, reads and edits the sketch, compiles, uses the serial monitor and knows the selected board's real pins and limits. Which model answers is decided on the server per kind of work, cheapest first, climbing when a turn fails. Every AI code change is run in the simulator automatically, and Impulse fixes what fails before it answers. Uploading to a real board always asks for your approval.
 - **Board detection**: the board you plug in is selected for upload with its port, and the simulator follows it.
 
 
 ## Requirements
+
+The Windows installer needs nothing else: it brings arduino-cli and the ESP32 emulator, and the first start installs the boards (needs the internet once: about 2 GB to download, at least 7 GB on the disk).
+
+To run from source:
 
 - Node.js 22+
 - [`arduino-cli`](https://arduino.github.io/arduino-cli/) with the AVR core: `arduino-cli core install arduino:avr`
@@ -74,7 +77,7 @@ Example and part tests compile real sketches; tests whose libraries aren't insta
 npm run build:mac    # or build:win, build:linux
 ```
 
-Signing and release steps: [docs/BUILD_AND_SIGN.md](docs/BUILD_AND_SIGN.md), [docs/RELEASE.md](docs/RELEASE.md). Auto-update reads GitHub Releases from `Meet-1010/Impulse-IDE-v2`.
+Signing and release steps: [docs/BUILD_AND_SIGN.md](docs/BUILD_AND_SIGN.md), [docs/RELEASE.md](docs/RELEASE.md). Auto-update reads GitHub Releases from `nate1029/ImpulseV2`.
 
 ## Security model
 
@@ -92,6 +95,7 @@ src/renderer/    the engine behind the chat (editor, boards, builds, serial, des
 src/renderer/vibe/         the chat: everything people see
 src/renderer/simulation/   AVR, RP2040 and ESP32 runners, boards, circuit engine, parts and devices, canvas, examples, headless runner (see ARCHITECTURE.md)
 src/cli/         impulse-test, the command-line hardware test runner (bin/impulse-test.mjs)
-cloud/           Impulse Cloud: accounts, credits, the AI gateway, the admin console (Hono + Postgres; a container on Render)
+website/         the website: home, sign-in, downloads, account, the admin console; it also runs the server (website/api/)
+cloud/           Impulse Cloud, the server: accounts, credits, the AI gateway (Hono + Postgres)
 scripts/smoke.mjs, scripts/e2e.mjs   smoke and end-to-end tests of the built app
 ```

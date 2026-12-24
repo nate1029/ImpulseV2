@@ -54,7 +54,7 @@ describe('serial lines', () => {
     monitor.on('lines', (b) => seen.push(...b.map((l) => l.text)));
     SerialPort.last.emit('data', Buffer.from('Enter a command: '));
     await flush();
-    await new Promise((r) => setTimeout(r, 200));
+    for (const end = Date.now() + 3000; !seen.length && Date.now() < end;) await new Promise((r) => setTimeout(r, 20));
     expect(seen).toEqual(['Enter a command: ']);
   });
 

@@ -292,6 +292,8 @@ export function createBench({ host, impulse, onChange }) {
   return {
     el,
     get tab() { return tab; },
+    /** The numbers the board prints, drawn. */
+    openPlot() { open('serial'); plot(true); },
     open,
     hide,
     toggle(id) {

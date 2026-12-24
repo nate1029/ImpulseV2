@@ -5,8 +5,6 @@
 
 const { normalizeCircuit } = require('../services/ai/knowledge/circuitFacts');
 
-const UI_STATE_KEYS = ['currentBaudRate', 'currentSketchPath', 'selectedBoard', 'selectedPort', 'editorCode'];
-
 /**
  * Register UI state IPC handlers.
  * @param {import('electron').IpcMain} ipcMain
@@ -14,12 +12,6 @@ const UI_STATE_KEYS = ['currentBaudRate', 'currentSketchPath', 'selectedBoard', 
  */
 function register(ipcMain, ctx) {
   const { uiState } = ctx;
-
-  ipcMain.on('ui:update-state', (event, key, value) => {
-    if (key && UI_STATE_KEYS.includes(key)) {
-      uiState[key] = value;
-    }
-  });
 
   ipcMain.on('ui:update-editor-code', (event, code, filePath) => {
     // The window's editor changed: unless the agent just wrote it, that is the user's edit.

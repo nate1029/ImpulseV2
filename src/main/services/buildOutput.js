@@ -25,10 +25,6 @@ const STAGE_LABEL = {
   resetting: 'Resetting the board',
 };
 
-/** Which stages belong to the compile half of a job and which to the upload half. */
-const COMPILE_STAGES = new Set(['compiling', 'detecting', 'compiling-sketch', 'compiling-libraries', 'compiling-core', 'linking', 'sizing']);
-const UPLOAD_STAGES = new Set(['uploading', 'connecting', 'erasing', 'writing', 'verifying', 'resetting']);
-
 // Stage patterns in the order they are tried. Each tool prints its own words.
 const STAGE_PATTERNS = [
   // arduino-cli (compile)
@@ -247,7 +243,7 @@ const COMPILE_FAILURES = [
   { code: 'LIBRARY_MISSING', re: /fatal error: ([^:\n]+\.h): No such file or directory/,
     title: (m) => `The library that provides ${m[1]} is not installed`, hint: (m) => `Install it from the Libraries panel (search for ${m[1].replace(/\.h$/, '')}), then build again.` },
   { code: 'CORE_MISSING', re: /platform not installed|Platform '.+' not found|Error: Platform .* is not installed|Unknown FQBN|Invalid FQBN|invalid item .* in FQBN/i,
-    title: 'The core for this board is not installed', hint: 'Pick the board again so Impulse installs its core, or install it from the Boards Manager.' },
+    title: 'The core for this board is not installed', hint: 'Pick the board again in the board menu, and Impulse installs its core.' },
   { code: 'ROSETTA_MISSING', re: /bad CPU type in executable/i,
     title: 'The board toolchain needs Rosetta 2', hint: 'Install it with: softwareupdate --install-rosetta --agree-to-license, then build again.' },
   { code: 'SKETCH_MISSING', re: /Can't open sketch|main file missing|no such file or directory.*\.ino|is not a sketch|Sketch not found/i,
@@ -331,8 +327,6 @@ function firstErrorLine(text) {
 
 module.exports = {
   STAGE_LABEL,
-  COMPILE_STAGES,
-  UPLOAD_STAGES,
   stageOf,
   progressOf,
   isNoteworthy,

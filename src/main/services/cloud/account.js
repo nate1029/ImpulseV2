@@ -214,15 +214,6 @@ class CloudAccount extends EventEmitter {
     return this.request('GET', `/v1/learn/fixes?${q}`);
   }
 
-  /** The most common errors and their fixes (cached an hour). */
-  async learningManifest() {
-    if (!this.token) return null;
-    if (this.manifest && Date.now() - this.manifest.at < 60 * 60 * 1000) return this.manifest.value;
-    const res = await this.request('GET', '/v1/knowledge/manifest');
-    if (res.ok) this.manifest = { at: Date.now(), value: res.data };
-    return res.ok ? res.data : this.manifest?.value || null;
-  }
-
   // ── state ────────────────────────────────────────────────────────────────
 
   status() {

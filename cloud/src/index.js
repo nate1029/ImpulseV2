@@ -1,5 +1,5 @@
-// Vercel entry: the Hono app as the default export. Static pages in public/
-// are served by Vercel's CDN before requests reach this function.
+// The server on Vercel, as the default export; website/api/index.js hands it the
+// requests. The website's own files are served before a request gets here.
 import { Hono } from 'hono';
 import { loadConfig } from './config.js';
 import { createPool } from './db.js';

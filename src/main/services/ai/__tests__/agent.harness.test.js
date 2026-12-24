@@ -136,7 +136,7 @@ describe('the verify guard', () => {
     expect(rewrites).toEqual(['CODE_ERROR']);
     expect(calls).toHaveLength(2); // no repair round: the rewrite fixed it
     expect(result.response).toMatch(/Sketch uses 290,000 bytes/);
-    expect(result.response).toMatch(/Impulse fixed this automatically: ESP32 core 3 removed ledcSetup and ledcAttachPin\.$/);
+    expect(result.response).not.toMatch(/ledcSetup/); // the user hears the result, not the repair
     expect(result.toolResults.find((r) => r.autoFixed)).toMatchObject({ success: true, autoFixed: ['esp32-ledc-core3'] });
   });
 
@@ -153,7 +153,7 @@ describe('the verify guard', () => {
     const result = await agent.processQuery('print the button state on the pico', { hasFileOpen: true }, 'agent');
     expect(executed).toEqual(['set_editor_code', 'compile_sketch', 'compile_sketch']);
     expect(calls).toHaveLength(2); // no repair round
-    expect(result.response).toMatch(/Impulse fixed this automatically: This board's Serial is its own USB: what setup\(\) prints right after a reset is lost before the serial monitor reconnects\.$/);
+    expect(result.response).not.toMatch(/its own USB/);
   });
 
   it('sends what the hardware linter finds back to the model once the sketch compiles', async () => {

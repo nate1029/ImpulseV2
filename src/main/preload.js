@@ -9,9 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     compileHex: (sketchPath, boardFQBN, options) => ipcRenderer.invoke('arduino:compile-hex', sketchPath, boardFQBN, options),
     compileDebug: (sketchPath, boardFQBN) => ipcRenderer.invoke('arduino:compile-debug', sketchPath, boardFQBN),
     upload: (sketchPath, boardFQBN, port) => ipcRenderer.invoke('arduino:upload', sketchPath, boardFQBN, port),
-    cancelBuild: () => ipcRenderer.invoke('arduino:cancel-build'),
     boardCatalog: () => ipcRenderer.invoke('arduino:board-catalog'),
-    buildStatus: () => ipcRenderer.invoke('arduino:build-status'),
     // Every compile/upload as it runs: start, stage, progress, output lines, done (see main/services/buildJobs.js).
     onBuildEvent: (callback) => {
       const handler = (event, ev) => callback(ev);
@@ -20,37 +18,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     listBoards: () => ipcRenderer.invoke('arduino:list-boards'),
     listPorts: () => ipcRenderer.invoke('arduino:list-ports'),
-    checkCLI: () => ipcRenderer.invoke('arduino:check-cli'),
-    coreSearch: (keyword) => ipcRenderer.invoke('arduino:core-search', keyword),
-    coreList: () => ipcRenderer.invoke('arduino:core-list'),
-    coreInstall: (coreId) => ipcRenderer.invoke('arduino:core-install', coreId),
-    coreUninstall: (coreId) => ipcRenderer.invoke('arduino:core-uninstall', coreId),
-    libExamples: (libraryName) => ipcRenderer.invoke('arduino:lib-examples', libraryName),
-    libExamplesWithPaths: (libraryFilter) => ipcRenderer.invoke('arduino:lib-examples-with-paths', libraryFilter),
-    exportBinaries: (sketchPath, boardFQBN) => ipcRenderer.invoke('arduino:export-binaries', sketchPath, boardFQBN),
-    archiveSketch: (sketchPath) => ipcRenderer.invoke('arduino:archive-sketch', sketchPath),
-    listProgrammers: (boardFQBN) => ipcRenderer.invoke('arduino:list-programmers', boardFQBN),
-    boardOptions: (boardFQBN) => ipcRenderer.invoke('arduino:board-options', boardFQBN),
-    uploadWithProgrammer: (sketchPath, boardFQBN, programmerId, port) => ipcRenderer.invoke('arduino:upload-programmer', sketchPath, boardFQBN, programmerId, port),
-    boardInfo: (port) => ipcRenderer.invoke('arduino:board-info', port)
+    boardOptions: (boardFQBN) => ipcRenderer.invoke('arduino:board-options', boardFQBN)
   },
   
   // PlatformIO projects (built and uploaded through the arduino methods)
   platformio: {
-    project: (filePath) => ipcRenderer.invoke('platformio:project', filePath),
-    selectEnv: (root, env) => ipcRenderer.invoke('platformio:select-env', root, env)
-  },
-
-  // Source control (the system's git) for an opened folder
-  git: {
-    status: (dir) => ipcRenderer.invoke('git:status', dir),
-    init: (dir) => ipcRenderer.invoke('git:init', dir),
-    diff: (root, file) => ipcRenderer.invoke('git:diff', root, file),
-    identity: (root) => ipcRenderer.invoke('git:identity', root),
-    commit: (root, message, identity) => ipcRenderer.invoke('git:commit', root, message, identity),
-    log: (root, count) => ipcRenderer.invoke('git:log', root, count),
-    push: (root) => ipcRenderer.invoke('git:push', root),
-    pull: (root) => ipcRenderer.invoke('git:pull', root)
+    project: (filePath) => ipcRenderer.invoke('platformio:project', filePath)
   },
 
   // Serial Monitor methods
@@ -58,7 +31,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     connect: (port, baudRate) => ipcRenderer.invoke('serial:connect', port, baudRate),
     disconnect: () => ipcRenderer.invoke('serial:disconnect'),
     send: (data) => ipcRenderer.invoke('serial:send', data),
-    listPorts: () => ipcRenderer.invoke('serial:list-ports'),
     history: (lines) => ipcRenderer.invoke('serial:history', lines),
     clear: () => ipcRenderer.invoke('serial:clear'),
     // Whole lines, batched by the main process (nothing is lost while a view is away).
@@ -71,11 +43,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = () => callback();
       ipcRenderer.on('serial:cleared', handler);
       return () => ipcRenderer.removeListener('serial:cleared', handler);
-    },
-    onData: (callback) => {
-      const handler = (event, data) => callback(data);
-      ipcRenderer.on('serial:data', handler);
-      return () => ipcRenderer.removeListener('serial:data', handler);
     },
     onError: (callback) => {
       const handler = (event, error) => callback(error);
@@ -91,36 +58,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = () => callback();
       ipcRenderer.on('serial:disconnected', handler);
       return () => ipcRenderer.removeListener('serial:disconnected', handler);
-    },
-    onReconnecting: (callback) => {
-      const handler = (event, info) => callback(info);
-      ipcRenderer.on('serial:reconnecting', handler);
-      return () => ipcRenderer.removeListener('serial:reconnecting', handler);
-    },
-    onReconnected: (callback) => {
-      const handler = (event, info) => callback(info);
-      ipcRenderer.on('serial:reconnected', handler);
-      return () => ipcRenderer.removeListener('serial:reconnected', handler);
-    },
-    onReconnectFailed: (callback) => {
-      const handler = (event, info) => callback(info);
-      ipcRenderer.on('serial:reconnect-failed', handler);
-      return () => ipcRenderer.removeListener('serial:reconnect-failed', handler);
     }
   },
-  
-  // Error Memory methods
-  errors: {
-    getHistory: () => ipcRenderer.invoke('errors:get-history'),
-    addFix: (errorId, fix) => ipcRenderer.invoke('errors:add-fix', errorId, fix)
-  },
-  
+
   // File Dialog methods
   dialog: {
-    openFile: () => ipcRenderer.invoke('dialog:open-file'),
     openFolder: () => ipcRenderer.invoke('dialog:open-folder'),
-    saveNewSketch: () => ipcRenderer.invoke('dialog:save-new-sketch'),
-    saveAsSketch: (content) => ipcRenderer.invoke('dialog:save-as-sketch', content),
     openDiagram: () => ipcRenderer.invoke('dialog:open-diagram'),
     saveDiagram: (content, suggestedName) => ipcRenderer.invoke('dialog:save-diagram', content, suggestedName)
   },
@@ -167,11 +110,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Library Manager (Arduino CLI lib)
   lib: {
-    search: (query) => ipcRenderer.invoke('lib:search', query),
-    install: (libSpec) => ipcRenderer.invoke('lib:install', libSpec),
-    list: () => ipcRenderer.invoke('lib:list'),
-    updateIndex: () => ipcRenderer.invoke('lib:update-index'),
-    uninstall: (libName) => ipcRenderer.invoke('lib:uninstall', libName)
+    install: (libSpec) => ipcRenderer.invoke('lib:install', libSpec)
   },
   
   // AI Agent methods
@@ -184,15 +123,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ownKey: {
       get: () => ipcRenderer.invoke('ai:own-key:get'),
       set: (key) => ipcRenderer.invoke('ai:own-key:set', key),
-      clear: () => ipcRenderer.invoke('ai:own-key:clear'),
+      clear: () => ipcRenderer.invoke('ai:own-key:clear')
     },
-    analyzeError: (errorMessage, context) => ipcRenderer.invoke('ai:analyze-error', errorMessage, context),
-    analyzeSerial: (serialOutput, lines) => ipcRenderer.invoke('ai:analyze-serial', serialOutput, lines),
     summarizeHistory: () => ipcRenderer.invoke('ai:summarize-history'),
     clearHistory: () => ipcRenderer.invoke('ai:clear-history'),
     getHistory: () => ipcRenderer.invoke('ai:get-history'),
     setHistory: (history) => ipcRenderer.invoke('ai:set-history', history),
-    getMemoryStats: () => ipcRenderer.invoke('ai:get-memory-stats'),
     executeTool: (toolName, args) => ipcRenderer.invoke('ai:execute-tool', toolName, args),
     onStep: (callback) => {
       const handler = (event, step) => callback(step);
@@ -208,8 +144,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     signInWithProvider: (provider) => ipcRenderer.invoke('cloud:sign-in-provider', { provider }),
     cancelSignIn: () => ipcRenderer.invoke('cloud:cancel-sign-in'),
     signOut: () => ipcRenderer.invoke('cloud:sign-out'),
-    usage: (days) => ipcRenderer.invoke('cloud:usage', { days }),
-    models: () => ipcRenderer.invoke('cloud:models'),
     askForCredits: (note) => ipcRenderer.invoke('cloud:ask-credits', { note }),
     openAdmin: () => ipcRenderer.invoke('cloud:open-admin'),
     onStatus: (callback) => {
@@ -230,7 +164,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // Auto-updater
   updater: {
-    check: () => ipcRenderer.invoke('updater:check'),
     download: () => ipcRenderer.invoke('updater:download'),
     install: () => ipcRenderer.invoke('updater:install'),
     onStatus: (callback) => {
@@ -261,6 +194,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // The ESP32 simulator: Espressif's QEMU, run by the main process.
   esp32sim: {
     chipOf: (fqbn) => ipcRenderer.invoke('esp32sim:chip-of', fqbn),
+    warm: (fqbn) => ipcRenderer.send('esp32sim:warm', fqbn),
     status: (chip) => ipcRenderer.invoke('esp32sim:status', chip),
     install: (chip) => ipcRenderer.invoke('esp32sim:install', chip),
     start: (imageId) => ipcRenderer.invoke('esp32sim:start', imageId),
@@ -306,7 +240,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // UI State sync methods - for AI to access editor/UI state
   ui: {
-    updateState: (key, value) => ipcRenderer.send('ui:update-state', key, value),
     updateEditorCode: (code, filePath) => ipcRenderer.send('ui:update-editor-code', code, filePath ?? null),
     updateSketchPath: (path) => ipcRenderer.send('ui:update-sketch-path', path),
     updateBaudRate: (baudRate) => ipcRenderer.send('ui:update-baud-rate', baudRate),
@@ -343,18 +276,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = (event, baudRate) => callback(baudRate);
       ipcRenderer.on('ui:set-baud-rate', handler);
       return () => ipcRenderer.removeListener('ui:set-baud-rate', handler);
-    },
-    onPlaygroundUpdate: (callback) => {
-      const handler = (event, content, append) => callback(content, append);
-      ipcRenderer.on('playground:update', handler);
-      return () => ipcRenderer.removeListener('playground:update', handler);
     }
   },
 
   // Learning from fixes: whether fixes are shared with Impulse Cloud, and what is kept here.
   learning: {
     status: () => ipcRenderer.invoke('learning:status'),
-    setShare: (share) => ipcRenderer.invoke('learning:set-share', !!share),
+    setShare: (share) => ipcRenderer.invoke('learning:set-share', !!share)
   },
 
   // Libraries: the index with what each library provides, installs with progress.
@@ -368,7 +296,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = (event, progress) => callback(progress);
       ipcRenderer.on('lib:progress', handler);
       return () => ipcRenderer.removeListener('lib:progress', handler);
-    },
+    }
   },
 
   // Notification system

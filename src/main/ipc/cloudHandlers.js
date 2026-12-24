@@ -10,7 +10,7 @@ const { withDebugLog } = require('../utils/logger');
 const inputs = {
   provider: z.object({ provider: z.enum(['google', 'github']) }),
   askCredits: z.object({ note: z.string().trim().min(1, 'Write a message first.').max(500) }),
-  days: z.object({ days: z.number().int().min(1).max(90).optional().default(30) }),
+  days: z.object({ days: z.number().int().min(1).max(90).optional().default(30) })
 };
 
 const invalid = (parsed) => ({ ok: false, error: parsed.error.issues[0]?.message || 'Check what you entered.' });
@@ -59,8 +59,6 @@ function register(ipcMain, ctx) {
     return { ok: true };
   }));
   ipcMain.handle('cloud:sign-out', handle('cloud:sign-out', null, () => account.signOut()));
-  ipcMain.handle('cloud:usage', handle('cloud:usage', inputs.days, ({ days }) => account.usage(days)));
-  ipcMain.handle('cloud:models', handle('cloud:models', null, () => account.models()));
   ipcMain.handle('cloud:ask-credits', handle('cloud:ask-credits', inputs.askCredits, ({ note }) => account.askForCredits(note)));
   ipcMain.handle('cloud:open-admin', handle('cloud:open-admin', null, async () => {
     const url = account.status().adminURL;

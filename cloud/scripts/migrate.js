@@ -1,7 +1,11 @@
 // npm run migrate — run against DATABASE_URL (use node --env-file=.env).
+// Vercel runs it in every production build, before the new version goes online.
 import { loadConfig } from '../src/config.js';
 import { createPool } from '../src/db.js';
 import { migrate } from '../src/migrate.js';
+
+// A preview of a branch must not change the real database.
+if (process.env.VERCEL && process.env.VERCEL_ENV !== 'production') process.exit(0);
 
 const { config, missing } = loadConfig();
 if (!config) {

@@ -1,16 +1,7 @@
-// Every uncaught error is shown in the Console panel and written to the log
-// file, so nothing fails silently.
+// Every uncaught error is written to the log file, which a problem report includes.
 function setupErrorCapture() {
     const report = (message, source, stack) => {
         const text = String(message || 'Unknown error');
-        const consoleEl = document.getElementById('consoleOutput');
-        if (consoleEl) {
-            const line = document.createElement('div');
-            line.className = 'console-line error';
-            line.textContent = `[${new Date().toLocaleTimeString()}] Internal error: ${text}`;
-            consoleEl.appendChild(line);
-            consoleEl.scrollTop = consoleEl.scrollHeight;
-        }
         window.electronAPI?.app?.logError?.({ message: text, source, stack });
     };
     window.addEventListener('error', (e) => {

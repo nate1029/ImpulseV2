@@ -853,7 +853,7 @@ void loop() {
     tags: ['analogRead', 'potentiometer', 'Serial Plotter'],
     circuit: circuits.potentiometer,
     code: `// Potentiometer dimmer
-// Turn the knob (drag it, or use the slider in the inspector): analogRead(A0)
+// Turn the knob (drag it, or use the slider in the part's settings): analogRead(A0)
 // goes from 0 to 1023 and sets the LED brightness. Open the Serial Plotter to
 // watch the value.
 // @run 0.5s
@@ -1188,7 +1188,7 @@ void loop() {
     circuit: circuits.weather,
     code: `// Weather station
 // Reads a DHT22 every two seconds and shows temperature and humidity on an
-// OLED. Change the values in the inspector while it runs.
+// OLED. Change the values in the part's settings while it runs.
 // @run 2.5s
 // @expect serial contains "T=24.00 H=40.00"
 
@@ -1277,7 +1277,7 @@ void loop() {
     circuit: circuits.nightLight,
     code: `// Night light
 // The light sensor's AO voltage rises as the room gets darker. Its reading
-// sets the LED brightness. Change "Light" in the inspector to try day and night.
+// sets the LED brightness. Change "Light" in the part's settings to try day and night.
 
 const int SENSOR = A0;
 const int LED = 9;
@@ -1306,7 +1306,7 @@ void loop() {
 // RC = 10 kΩ × 100 µF = 1 second: after 1 s the capacitor is at 63% of 5 V,
 // after 5 s it is practically full. Then A1 goes LOW and it discharges.
 // Open Tools › Serial Plotter to see the curve, or change the capacitor or
-// resistor value in the inspector and run it again.
+// resistor value in the part's settings and run it again.
 // @run 1.05s
 // @expect serial contains "Volts: 3.1"
 
@@ -1340,7 +1340,7 @@ void report() {
     circuit: circuits.imu,
     code: `// Tilt angles
 // Pitch and roll from the MPU6050 accelerometer. Move the Accel sliders in
-// the inspector to tilt the sensor.
+// the part's settings to tilt the sensor.
 // @run 0.6s
 // @expect serial contains "MPU6050 ready"
 
@@ -1428,7 +1428,7 @@ void loop() {
     circuit: circuits.scale,
     code: `// Kitchen scale
 // The HX711 reads a load cell; set_scale() converts counts to grams. Change
-// the weight in the inspector while it runs.
+// the weight in the part's settings while it runs.
 // @run 0.8s
 // @expect serial contains "Weight: 0.0 g"
 
@@ -1442,7 +1442,7 @@ void setup() {
   scale.begin(3, 2); // DT, SCK
   scale.set_scale(COUNTS_PER_GRAM);
   scale.tare();
-  Serial.println("Scale ready. Change the weight in the inspector.");
+  Serial.println("Scale ready. Change the weight in the part's settings.");
 }
 
 void loop() {
@@ -1464,7 +1464,7 @@ void loop() {
     code: `// Thermometer display
 // A DS18B20 measures the temperature on a 1-Wire bus (with its 4.7 kΩ
 // pull-up) and a TM1637 display shows it. Change the temperature in the
-// sensor's inspector while the sketch runs.
+// sensor's settings while the sketch runs.
 // @run 2s
 // @expect serial matches /Temperature: \\d+\\.\\d C/
 
@@ -1580,7 +1580,7 @@ void loop() {
     circuit: circuits.encoder,
     code: `// Rotary encoder
 // Each detent pulses CLK; reading DT on the falling edge gives the direction.
-// Hover the encoder and click its arrows, or use the inspector buttons.
+// Hover the encoder and click its arrows, or the buttons in its settings.
 
 const int CLK = 2;
 const int DT = 3;
@@ -1995,7 +1995,7 @@ void loop() {
     code: `// Raspberry Pi Pico: dimmer
 // The potentiometer on GP26 (A0) sets the brightness of the LED on GP16.
 // The Pico's ADC measures 0-3.3 V, and analogRead gives 0-1023 by default.
-// Turn the potentiometer in the inspector while it runs.
+// Turn the potentiometer in the part's settings while it runs.
 // @run 0.5s
 // @expect serial matches /^Reading: \\d+/m
 
@@ -2050,7 +2050,7 @@ void loop() {
 // gets its PWM from Timer1. The ATtiny85 has no UART: ATTinyCore's Serial
 // sends in software on PB0 (TX) at 9600 baud. The simulator shows it here; on
 // a real chip read it with a USB-serial adapter on PB0.
-// Turn the potentiometer in the inspector while it runs.
+// Turn the potentiometer in the part's settings while it runs.
 // @run 0.6s
 // @expect serial matches /^Reading: \\d+/m
 
@@ -2276,7 +2276,7 @@ void loop() {
     code: `// ESP32: dimmer
 // The potentiometer on GPIO34 sets the brightness of the LED on GPIO18. The
 // ESP32's ADC reads 0-4095 (12 bits) for 0-3.3 V, and analogWrite takes
-// 0-255. Turn the potentiometer in the inspector while it runs.
+// 0-255. Turn the potentiometer in the part's settings while it runs.
 // @run 1s
 // @expect serial matches /^Reading: \\d+/m
 

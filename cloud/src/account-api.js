@@ -52,7 +52,6 @@ export function createAccountApi({ pool, auth, settings, config }) {
         welcomeCredits: s.signupBonusCredits,
         freeMonthlyCredits: s.plans.free.monthlyCredits,
         freePeriodHours: s.plans.free.periodHours || null,
-        website: config.websiteURL,
       });
     },
 

@@ -1,5 +1,5 @@
 /**
- * Library manager IPC handlers (search, install, list, uninstall, update index).
+ * Library manager IPC handlers (find, install, remove, what a sketch is missing).
  * @module main/ipc/libHandlers
  */
 
@@ -16,17 +16,6 @@ const defaultFail = { success: false, error: 'Invalid input' };
 function register(ipcMain, ctx) {
   const { arduinoService } = ctx;
 
-  ipcMain.handle('lib:search', withDebugLog('lib:search', async (event, query) => {
-    const parsed = parseOrDefault(schemas.libSearch, { query: query ?? '' }, defaultFail);
-    if (!parsed.ok) return parsed.defaultResult;
-    try {
-      const data = await arduinoService.libSearch(parsed.data.query ?? '');
-      return { success: true, data: data ?? {} };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Search failed' };
-    }
-  }));
-
   ipcMain.handle('lib:install', withDebugLog('lib:install', async (event, libSpec) => {
     const parsed = parseOrDefault(schemas.libInstall, { libSpec: libSpec ?? '' }, defaultFail);
     if (!parsed.ok) return parsed.defaultResult;
@@ -35,24 +24,6 @@ function register(ipcMain, ctx) {
       return { success: true };
     } catch (error) {
       return { success: false, error: error?.message ?? 'Install failed' };
-    }
-  }));
-
-  ipcMain.handle('lib:list', withDebugLog('lib:list', async () => {
-    try {
-      const data = await arduinoService.libList();
-      return { success: true, data: data ?? {} };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'List failed' };
-    }
-  }));
-
-  ipcMain.handle('lib:update-index', withDebugLog('lib:update-index', async () => {
-    try {
-      await arduinoService.libUpdateIndex();
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Update index failed' };
     }
   }));
 
@@ -94,7 +65,7 @@ function register(ipcMain, ctx) {
       send({ name: parsed.data.name, state: 'installing' });
       const res = await arduinoService.libraries.install(parsed.data.name, {
         version: parsed.data.version,
-        onOutput: (text) => send({ name: parsed.data.name, state: 'installing', message: String(text).trim().split('\n').pop() }),
+        onOutput: (text) => send({ name: parsed.data.name, state: 'installing', message: String(text).trim().split('\n').pop() })
       });
       send({ name: parsed.data.name, state: 'done' });
       return { success: true, data: res };
@@ -109,17 +80,6 @@ function register(ipcMain, ctx) {
     if (!parsed.ok) return parsed.defaultResult;
     try {
       return { success: true, data: await arduinoService.libraries.uninstall(parsed.data.libName) };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Uninstall failed' };
-    }
-  }));
-
-  ipcMain.handle('lib:uninstall', withDebugLog('lib:uninstall', async (event, libName) => {
-    const parsed = parseOrDefault(schemas.libUninstall, { libName: libName ?? '' }, defaultFail);
-    if (!parsed.ok) return parsed.defaultResult;
-    try {
-      await arduinoService.libUninstall(parsed.data.libName);
-      return { success: true };
     } catch (error) {
       return { success: false, error: error?.message ?? 'Uninstall failed' };
     }

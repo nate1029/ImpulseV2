@@ -20,6 +20,13 @@ const { buildFlashImage } = require('./image');
 
 const BRIDGE_FILE = 'zz_impulse_simulator.cpp';
 
+/**
+ * Every sketch is built under this name in one folder per board and settings.
+ * arduino-cli only reuses a compiled core (minutes of work on Windows) while
+ * the build folder and the sketch's path stay the same.
+ */
+const COPY_NAME = 'impulse_sketch';
+
 /* global __IMPULSE_BRIDGE_SOURCE__ */
 /**
  * The bridge's source: built into the bundled command-line runner (an ES
@@ -61,8 +68,6 @@ const WRAPPED = [
   'esp_netif_create_default_wifi_sta', 'esp_netif_create_default_wifi_ap', 'esp_netif_get_ip_info', 'esp_netif_is_netif_up',
 ];
 
-/** Chips QEMU emulates, and the chip each board's sketch runs on. */
-const EMULATED = new Set(['esp32', 'esp32s3', 'esp32c3']);
 const RUNS_ON = { esp32: 'esp32', esp32s3: 'esp32s3', esp32c3: 'esp32c3', esp32s2: 'esp32s3' };
 
 /** PSRAM the emulator gives a board that has it (QEMU's ESP32 takes 4 MB at most). */
@@ -133,8 +138,13 @@ function simBuildPlan(fqbn, props) {
   };
 }
 
-/** Copy a sketch folder (sources only, timestamps kept so unchanged files aren't rebuilt). */
+/**
+ * Copy a sketch folder (sources only) under the name of the target folder.
+ * Unchanged files aren't touched, so they aren't rebuilt; changed ones get
+ * today's date, whatever theirs is, so another sketch's object is never reused.
+ */
 function copySketch(from, to) {
+  const mainFile = `${path.basename(from)}.ino`;
   let bytes = 0;
   const wanted = new Set();
   const walk = (src, dst) => {
@@ -142,7 +152,7 @@ function copySketch(from, to) {
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
       if (entry.name.startsWith('.') && entry.isDirectory()) continue;
       const s = path.join(src, entry.name);
-      const d = path.join(dst, entry.name);
+      const d = path.join(dst, src === from && entry.name === mainFile ? `${path.basename(to)}.ino` : entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) { wanted.add(d); walk(s, d); }
       } else if (entry.isFile()) {
@@ -150,9 +160,8 @@ function copySketch(from, to) {
         bytes += st.size;
         if (bytes > MAX_COPY_BYTES) throw new Error('The sketch folder is too large to simulate (over 64 MB). Move data files out of it.');
         wanted.add(d);
-        const prev = fs.existsSync(d) ? fs.statSync(d) : null;
-        // Copied timestamps keep whole milliseconds only.
-        if (!prev || Math.abs(prev.mtimeMs - st.mtimeMs) >= 1 || prev.size !== st.size) fs.cpSync(s, d, { preserveTimestamps: true });
+        const content = fs.readFileSync(s);
+        if (!fs.existsSync(d) || !fs.readFileSync(d).equals(content)) fs.writeFileSync(d, content);
       }
     }
   };
@@ -180,9 +189,12 @@ class Esp32SimBuilder {
    */
   constructor({ runCli, workDir = path.join(os.tmpdir(), 'impulse-esp32-sim') }) {
     this.runCli = runCli;
+    this._quit = new AbortController();
     this.workDir = workDir;
     this.detailsCache = new Map();
     this.images = new Map();
+    this._queue = Promise.resolve();
+    this._warmed = new Set();
   }
 
   async boardProps(fqbn) {
@@ -216,7 +228,40 @@ class Esp32SimBuilder {
    * @returns {Promise<{ success: true, esp32: { image: string, chip: string, mcu: string, psramMB: number, note: string|null } }
    *   | { success: false, error: string, missingCore?: boolean }>}
    */
-  async build(sketchDir, fqbn) {
+  build(sketchDir, fqbn) {
+    // One at a time: builds for a board share a folder.
+    const run = this._queue.then(() => this._build(sketchDir, fqbn));
+    this._queue = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Compile the board's core ahead of the first sketch, in the background.
+   * Does nothing when it was built before or the core isn't installed.
+   */
+  async warm(fqbn) {
+    let plan;
+    try { plan = simBuildPlan(fqbn, await this.boardProps(fqbn)); } catch { return; }
+    if (!plan) return;
+    const root = this._root(plan);
+    if (this._warmed.has(root) || fs.existsSync(path.join(root, 'flash.ready'))) return;
+    this._warmed.add(root);
+    const dir = path.join(this.workDir, 'warm');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'warm.ino'), '#include <Wire.h>\n#include <SPI.h>\nvoid setup() { Serial.begin(115200); Wire.begin(); SPI.begin(); }\nvoid loop() {}\n');
+    await this.build(dir, fqbn);
+  }
+
+  /** Stop compiling (the app is closing). */
+  stop() {
+    this._quit.abort();
+  }
+
+  _root(plan) {
+    return path.join(this.workDir, crypto.createHash('sha1').update(JSON.stringify([plan.fqbn, plan.properties])).digest('hex').slice(0, 16));
+  }
+
+  async _build(sketchDir, fqbn) {
     let props;
     try {
       props = await this.boardProps(fqbn);
@@ -228,8 +273,8 @@ class Esp32SimBuilder {
 
     const name = path.basename(sketchDir);
     const key = crypto.createHash('sha1').update(`${sketchDir}\n${fqbn}`).digest('hex').slice(0, 16);
-    const root = path.join(this.workDir, key);
-    const copyDir = path.join(root, name);
+    const root = this._root(plan);
+    const copyDir = path.join(root, COPY_NAME);
     const buildPath = path.join(root, 'build');
     const outDir = path.join(root, 'out');
     try {
@@ -245,17 +290,19 @@ class Esp32SimBuilder {
     const args = ['compile', '--fqbn', plan.fqbn, '--build-path', buildPath, '--output-dir', outDir];
     for (const [k, v] of Object.entries(plan.properties)) args.push('--build-property', `${k}=${v}`);
     args.push(copyDir);
-    const res = await this.runCli(args, { cwd: copyDir, timeout: 15 * 60 * 1000 });
+    const res = await this.runCli(args, { cwd: copyDir, timeout: 15 * 60 * 1000, signal: this._quit.signal });
     if (!res.success) {
       // Errors point at the copy (by its real path too, /private/var/… on macOS); show the user's own files.
       let text = `${res.stderr || ''}\n${res.stdout || ''}`;
-      for (const dir of new Set([fs.realpathSync.native(copyDir), copyDir])) text = text.split(dir).join(sketchDir);
+      for (const dir of new Set([fs.realpathSync.native(copyDir), copyDir])) {
+        text = text.split(path.join(dir, `${COPY_NAME}.ino`)).join(path.join(sketchDir, `${name}.ino`)).split(dir).join(sketchDir);
+      }
       text = text.trim();
       return { success: false, error: text || 'Compilation failed', missingCore: /platform not installed|Platform '.+' not found/i.test(text) };
     }
 
     try {
-      const file = (suffix) => fs.readFileSync(path.join(outDir, `${name}.ino${suffix}`));
+      const file = (suffix) => fs.readFileSync(path.join(outDir, `${COPY_NAME}.ino${suffix}`));
       const bootApp0Path = path.join(plan.platformPath, 'tools', 'partitions', 'boot_app0.bin');
       const image = buildFlashImage({
         bootloader: file('.bootloader.bin'),
@@ -265,11 +312,16 @@ class Esp32SimBuilder {
         app: file('.bin'),
         flashSize: plan.flashSize,
       });
-      const imagePath = path.join(root, 'flash.bin');
+      const imagePath = path.join(root, `flash-${key}.bin`);
       fs.writeFileSync(imagePath, image);
+      fs.writeFileSync(path.join(root, 'flash.ready'), '');
       const id = `${key}-${Date.now().toString(36)}`;
       this.images.set(id, { imagePath, chip: plan.chip, psramMB: plan.psramMB });
-      if (this.images.size > 20) this.images.delete(this.images.keys().next().value);
+      if (this.images.size > 20) {
+        const [oldId, old] = this.images.entries().next().value;
+        this.images.delete(oldId);
+        if (![...this.images.values()].some((i) => i.imagePath === old.imagePath)) fs.rmSync(old.imagePath, { force: true });
+      }
       return { success: true, esp32: { image: id, chip: plan.chip, mcu: plan.mcu, psramMB: plan.psramMB, note: plan.note } };
     } catch (err) {
       return { success: false, error: `Could not make the flash image: ${err.message}` };
@@ -286,4 +338,4 @@ class Esp32SimBuilder {
   }
 }
 
-module.exports = { Esp32SimBuilder, simBuildPlan, copySketch, WRAPPED, EMULATED, RUNS_ON, BRIDGE_FILE };
+module.exports = { Esp32SimBuilder, simBuildPlan, copySketch, WRAPPED, RUNS_ON, BRIDGE_FILE };

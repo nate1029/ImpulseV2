@@ -54,13 +54,6 @@ class BaseProvider {
     return apiKey && apiKey.length > 0;
   }
 
-  /**
-   * Get provider name
-   * @returns {string} Provider name
-   */
-  getName() {
-    return this.name;
-  }
 }
 
 module.exports = BaseProvider;

@@ -30,23 +30,17 @@ const schemas = {
   fileRename: z.object({ filePath: pathSchema, name: z.string().trim().min(1).max(120).regex(/^[^./\\][^/\\]*$/, 'Choose a name without / or \\ that does not start with a dot') }),
   fileDelete: z.object({ filePath: pathSchema }),
   fileSave: z.object({ filePath: pathSchema, content: z.string().max(2 * 1024 * 1024) }),
-  libSearch: z.object({ query: safeString.default('') }),
   libFind: z.object({ query: safeString.default(''), fqbn: safeString.default('') }),
   libAdd: z.object({ name: requiredString, version: safeString.default('') }),
   libMissing: z.object({ code: z.string().max(400000).default(''), fqbn: safeString.default('') }),
   libInstall: z.object({ libSpec: requiredString }),
-  libUninstall: z.object({ libName: requiredString }),
-  saveAsSketch: z.object({ content: z.string().max(2 * 1024 * 1024).optional().nullable() }),
   shellOpenExternal: z.object({ url: z.string().refine(u => u.startsWith('http://') || u.startsWith('https://'), 'Invalid URL') }),
   shellShowItem: z.object({ fullPath: pathSchema }),
-  errorsAddFix: z.object({ errorId: safeString, fix: z.record(z.unknown()).optional() }),
   aiProcessQuery: z.object({
     query: requiredString,
     context: z.record(z.unknown()).optional().default({}),
     mode: z.enum(['build', 'learn']).optional().default('build')
   }),
-  aiAnalyzeError: z.object({ errorMessage: requiredString, context: z.record(z.unknown()).optional() }),
-  aiAnalyzeSerial: z.object({ serialOutput: z.string().optional().default(''), lines: z.array(z.string()).optional().default([]) }),
   aiExecuteTool: z.object({ toolName: requiredString, args: z.record(z.unknown()).optional().default({}) }),
   problemDetails: z.object({ crashId: z.string().max(120).regex(/^[\w-]+$/).optional().nullable() }),
   problemReport: z.object({
@@ -69,7 +63,7 @@ const schemas = {
   }),
   aiGenerateCircuit: z.object({
     code: z.string().min(1).max(256 * 1024),
-    board: z.string().max(64).optional().default('uno'),
+    board: z.string().min(1).max(4096),
     catalog: z.string().max(256 * 1024).optional().default(''),
     parts: z.array(z.string().max(120)).max(100).optional().default([])
   })

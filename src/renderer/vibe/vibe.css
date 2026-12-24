@@ -82,9 +82,6 @@
     --v-bench-w: 44%;
 }
 
-/* ── Which view is on screen ───────────────────────────────────────────── */
-/* The engine's own panels (editor, board selects, console) stay in the page, out of sight. */
-.app-container { display: none !important; }
 .vibe-root { display: flex; }
 body { background: var(--v-canvas); }
 
@@ -496,10 +493,8 @@ body { background: var(--v-canvas); }
 
 .v-answer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* Steps: what the agent is doing, one LED per step. */
-.v-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.v-step { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--v-text-2); }
-.v-step[data-state="done"] { color: var(--v-text-3); }
+/* What the agent is doing now: one line whose words change. */
+.v-now { font-size: 13.5px; color: var(--v-text-2); }
 .v-step-time { margin-left: auto; font: 11px/1 var(--v-mono); color: var(--v-text-3); }
 .v-steps-toggle { justify-self: start; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 3px; background: transparent; color: var(--v-text-3); font-size: 12.5px; cursor: pointer; }
 .v-steps-toggle:hover { background: var(--v-hover); color: var(--v-text); }
@@ -545,7 +540,6 @@ body { background: var(--v-canvas); }
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-.v-msg-ai .verify-card { margin: 0; }
 
 /* A compile or upload: stage, upload percentage, the last lines, the summary. */
 .v-build-stage { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; min-height: 16px; }
@@ -558,9 +552,6 @@ body { background: var(--v-canvas); }
 .v-mem-value { font: 12px var(--v-mono); color: var(--v-text-2); font-variant-numeric: tabular-nums; text-align: right; }
 .v-card .v-build-summary { margin: 0; }
 .v-card .v-answer-actions .v-steps-toggle { margin-left: 0; }
-
-.v-divider { display: flex; align-items: center; gap: 12px; color: var(--v-text-3); }
-.v-divider::before, .v-divider::after { content: ''; height: 1px; flex: 1; background: var(--v-line); }
 
 /* ── Dock: folder, composer, credits ─────────────────────────────────── */
 .v-dock { flex: none; position: relative; z-index: 2; padding: 0 0 14px; }
@@ -615,24 +606,6 @@ body { background: var(--v-canvas); }
 /* The composer shows focus on its frame (:focus-within), not on the text area. */
 .vibe-root .v-input:focus-visible { outline: none; }
 .v-composer-row { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px; }
-.v-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 8px;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    background: transparent;
-    color: var(--v-text-2);
-    font-size: 12.5px;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.v-chip:hover { background: var(--v-hover); color: var(--v-text); }
-.v-chip[aria-expanded="true"] { background: var(--v-raised-2); color: var(--v-text); border-color: var(--v-line); }
-.v-chip svg { width: 14px; height: 14px; color: var(--v-icon); flex: none; }
-.v-chip .v-caret { width: 11px; height: 11px; }
 .v-spacer { flex: 1; }
 .v-send {
     display: inline-grid;
@@ -797,7 +770,6 @@ body { background: var(--v-canvas); }
 .v-item .v-item-meta { color: var(--v-text-3); font: 11px/1 var(--v-mono); white-space: nowrap; }
 .v-item .v-check { width: 14px; height: 14px; color: var(--v-text); }
 .v-item.danger { color: var(--v-bad); }
-.v-pop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
 /* Usage popover */
 .v-usage { width: 300px; padding: 14px; display: grid; gap: 12px; }
@@ -868,10 +840,6 @@ textarea.v-text { height: auto; padding: 10px 12px; resize: vertical; }
 .v-text.code { height: 48px; text-align: center; font: 500 20px/1 var(--v-mono); letter-spacing: 0.32em; }
 .v-or { display: flex; align-items: center; gap: 12px; color: var(--v-text-3); font: 500 10.5px/1 var(--v-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .v-or::before, .v-or::after { content: ''; height: 1px; flex: 1; background: var(--v-line); }
-.v-links { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--v-text-3); }
-.v-link { border: 0; background: none; padding: 0; color: var(--v-text-2); font-size: 12.5px; cursor: pointer; }
-.v-link:hover { color: var(--v-text); text-decoration: underline; }
-.v-link:disabled { color: var(--v-text-3); text-decoration: none; cursor: default; }
 .v-error { display: flex; gap: 8px; align-items: flex-start; padding: 9px 11px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--v-bad) 35%, var(--v-line)); color: var(--v-bad); font-size: 12.5px; }
 .v-error .v-led { margin-top: 5px; }
 .v-waiting { display: grid; justify-items: center; gap: 12px; padding: 12px 0 4px; text-align: center; color: var(--v-text-2); }

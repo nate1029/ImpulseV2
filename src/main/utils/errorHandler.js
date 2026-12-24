@@ -183,55 +183,6 @@ class ErrorHandler {
     };
   }
 
-  /**
-   * Wrap async functions with error handling
-   * @param {Function} fn - Async function to wrap
-   * @param {string} context - Context for error handling
-   * @param {Object} options - Error handling options
-   * @returns {Function} Wrapped function
-   */
-  static wrapAsync(fn, context, options = {}) {
-    return async (...args) => {
-      try {
-        return await fn(...args);
-      } catch (error) {
-        return this.handle(error, context, options);
-      }
-    };
-  }
-
-  /**
-   * Create a retry wrapper for operations
-   * @param {Function} fn - Function to retry
-   * @param {Object} options - Retry options
-   * @returns {Function} Retry wrapper
-   */
-  static createRetryWrapper(fn, options = {}) {
-    const { maxRetries = 3, delay = 1000, backoff = 2 } = options;
-    
-    return async (...args) => {
-      let lastError;
-      let currentDelay = delay;
-      
-      for (let i = 0; i <= maxRetries; i++) {
-        try {
-          return await fn(...args);
-        } catch (error) {
-          lastError = error;
-          
-          if (i === maxRetries) {
-            throw error;
-          }
-          
-          // Wait before retry
-          await new Promise(resolve => setTimeout(resolve, currentDelay));
-          currentDelay *= backoff;
-        }
-      }
-      
-      throw lastError;
-    };
-  }
 }
 
 module.exports = ErrorHandler;

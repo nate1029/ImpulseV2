@@ -16,7 +16,7 @@ import { createBench } from './bench.js';
 import { closePopover, menu, popover } from './menu.js';
 import { ICON } from './icons.js';
 import { avatar, fill, fmtCredits, h, icon, led, MOD, SHOW_IN_FOLDER, timeAgo, toast } from './dom.js';
-import { stepLabel } from '../morph-orb/morph-orb.js';
+import { stepLabel } from './steps.js';
 import { verdictText } from '../verify.js';
 
 const SIDE_KEY = 'impulse-vibe-side';
@@ -114,7 +114,7 @@ const account = createAccount({
   onSignedIn: () => {
     const queued = pending;
     pending = null;
-    if (queued) send(queued.text, { mode: queued.mode });
+    if (queued) send(queued.text, queued);
   },
 });
 let bench = null;
@@ -122,6 +122,8 @@ let charField = null;
 let busy = false;
 let mode = 'build';
 let pending = null;
+/** The status line of the turn in progress: its compiles show there and not as cards. */
+let liveTurn = null;
 /** Stop was pressed: the steps after the answer (wiring, checking) are skipped. */
 let halted = false;
 
@@ -164,7 +166,7 @@ function renderEmpty() {
   if (recent.length) {
     rows.push(h('div', { class: 'v-launch-label v-label', text: 'Pick up where you left off' }));
     for (const c of recent) {
-      const state = c.status === 'error' ? ['red', 'Hit an error'] : c.status === 'stopped' ? ['amber', 'Stopped'] : c.status === 'working' ? ['amber', 'Was working'] : ['green', c.project ? 'Built' : 'Answered'];
+      const state = c.status === 'error' ? ['amber', 'Not finished'] : c.status === 'stopped' ? ['amber', 'Stopped'] : c.status === 'working' ? ['amber', 'Was working'] : ['green', c.project ? 'Built' : 'Answered'];
       rows.push(h('button', { type: 'button', class: 'v-launch-row', onclick: () => openChat(c.id) },
         led(state[0]),
         h('span', { class: 'v-status-word', dataset: { state: state[0] }, text: state[1] }),
@@ -253,18 +255,6 @@ function readout(parts) {
 
 const seconds = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
 
-function stepsBlock(steps, { open = false } = {}) {
-  if (!steps?.length) return null;
-  const list = h('ul', { class: 'v-steps', hidden: !open }, steps.map((s) => h('li', { class: 'v-step', dataset: { state: 'done' } }, led('green'), h('span', { text: s.label }), h('span', { class: 'v-step-time', text: s.ms ? seconds(s.ms) : '' }))));
-  const toggle = h('button', { type: 'button', class: 'v-steps-toggle', 'aria-expanded': String(open) }, icon(ICON.chevronRight), `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`);
-  toggle.addEventListener('click', () => {
-    const show = list.hidden;
-    list.hidden = !show;
-    toggle.setAttribute('aria-expanded', String(show));
-  });
-  return h('div', { style: 'display:grid;gap:8px' }, toggle, list);
-}
-
 function userMessage(m) {
   const copy = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Copy', title: 'Copy', html: ICON.copy });
   copy.addEventListener('click', () => api.clipboard.writeText(m.text).then(() => toast('Copied')));
@@ -285,7 +275,7 @@ function errorActions(m) {
   if (m.code === 'signed_out') actions.push(h('button', { type: 'button', class: 'v-btn primary', text: 'Sign in', onclick: () => account.openSignIn() }));
   if (m.code === 'insufficient_credits') actions.push(h('button', { type: 'button', class: 'v-btn primary', text: 'Get more credits', onclick: () => account.openMoreCredits() }));
   if (m.code === 'forbidden' && /plan/i.test(m.text)) actions.push(h('button', { type: 'button', class: 'v-btn', text: 'Contact us', onclick: () => account.openMoreCredits() }));
-  if (!m.stopped && m.prompt) actions.push(h('button', { type: 'button', class: 'v-btn', onclick: () => send(m.prompt, { mode: MODES[m.mode] ? m.mode : 'build' }) }, icon(ICON.retry), 'Try again'));
+  if (!m.stopped && m.prompt) actions.push(h('button', { type: 'button', class: 'v-btn', onclick: () => send(m.prompt, { mode: MODES[m.mode] ? m.mode : 'build', show: m.show }) }, icon(ICON.retry), 'Try again'));
   return actions.length ? h('div', { class: 'v-answer-actions' }, actions) : null;
 }
 
@@ -307,26 +297,20 @@ function assistantMessage(m) {
       h('button', { type: 'button', class: 'v-btn', onclick: () => send('Build what you described above.', { mode: 'build' }) }, icon(ICON.agent), 'Build this')));
   }
   if (!m.ok) parts2.push(errorActions(m));
-  parts2.push(stepsBlock(m.steps));
   return h('div', { class: 'v-msg-ai', dataset: { id: m.id } }, ...parts2.filter(Boolean));
 }
 
+/** How the simulator check ended. What exactly failed goes to the agent, not to the person. */
 function verifyCard(m) {
   const r = m.result;
-  const failures = r.stage === 'done' ? (r.results || []).filter((x) => !x.pass).map((x) => `${x.raw}: ${x.detail}`) : [r.error];
+  const watch = h('button', { type: 'button', class: 'v-btn', onclick: () => { bench.open('sim'); if (r.ok) impulse.sim.run(); } }, icon(ICON.sim), r.ok ? 'Watch it run' : 'Open the simulator');
   const card = h('div', { class: 'v-card' },
-    h('div', { class: 'v-card-head' }, led(r.ok ? 'green' : 'red'), r.ok ? 'Works in the simulator' : 'The simulator found a problem'),
-    h('p', { text: verdictText(r) }));
-  if (!r.ok && failures.length) {
-    card.append(h('ul', { class: 'v-steps' }, failures.slice(0, 4).map((f) => h('li', { class: 'v-step' }, led('red'), h('span', { text: String(f).split('\n')[0].slice(0, 180) })))));
-    card.append(h('div', { class: 'v-answer-actions' },
-      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(`The simulator check failed:\n${failures.join('\n')}\nFix the sketch so it compiles and these checks pass.`, { mode: 'build' }) }, 'Fix it'),
-      h('button', { type: 'button', class: 'v-btn', onclick: () => bench.open('sim') }, icon(ICON.sim), 'Open the simulator')));
-  } else if (r.ok) {
-    card.append(h('div', { class: 'v-answer-actions' },
-      h('button', { type: 'button', class: 'v-btn', onclick: () => { bench.open('sim'); impulse.sim.run(); } }, icon(ICON.sim), 'Watch it run'),
-      impulse.board.current().portPresent ? h('button', { type: 'button', class: 'v-btn', onclick: () => boardAction('upload') }, icon(ICON.upload), 'Upload to the board') : null));
-  }
+    h('div', { class: 'v-card-head' }, led(r.ok ? 'green' : 'amber'), r.ok ? 'Works in the simulator' : 'Not quite right yet'),
+    h('p', { text: r.ok ? verdictText(r) : 'It doesn\'t do everything it should in the simulator. Impulse can keep working on it, or tell it what you want different.' }),
+    h('div', { class: 'v-answer-actions' },
+      r.ok ? null : h('button', { type: 'button', class: 'v-btn primary', onclick: async () => send(await repairPrompt(r), { mode: 'build', show: 'Keep working on it' }) }, 'Keep working on it'),
+      watch,
+      r.ok && impulse.board.current().portPresent ? h('button', { type: 'button', class: 'v-btn', onclick: () => boardAction('upload') }, icon(ICON.upload), 'Upload to the board') : null));
   return h('div', { class: 'v-msg-ai', dataset: { id: m.id } }, card);
 }
 
@@ -335,14 +319,15 @@ function noticeCard(m) {
   if (m.text) card.append(m.kind === 'board' ? h('pre', { class: 'v-card-log', text: m.text }) : h('p', { text: m.text }));
   if (m.prompt) {
     card.append(h('div', { class: 'v-answer-actions' },
-      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(m.prompt, { mode: 'build' }) }, icon(ICON.debug), 'Fix it'),
+      h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(m.prompt, { mode: 'build', show: 'Fix it' }) }, icon(ICON.debug), 'Fix it'),
       h('button', { type: 'button', class: 'v-btn', text: 'Open the simulator', onclick: () => bench.open('sim') })));
   }
   return h('div', { class: 'v-msg-ai', dataset: { id: m.id } }, card);
 }
 
 function renderMessage(m) {
-  if (m.role === 'user') return userMessage(m);
+  // Older chats have the simulator's own reports to the agent as messages.
+  if (m.role === 'user') return m.text.startsWith('[SIMULATOR]') ? null : userMessage(m);
   if (m.role === 'assistant') return assistantMessage(m);
   if (m.role === 'card' && m.kind === 'build') return buildRecordCard(m);
   if (m.role === 'card' && m.kind === 'verify' && m.result) return verifyCard(m);
@@ -370,44 +355,36 @@ function append(node) {
   if (nearBottom) requestAnimationFrame(() => node.scrollIntoView({ block: 'end', behavior: 'smooth' }));
 }
 
-/** The answer while the agent works: live steps, a timer and the signal line. */
-function liveMessage() {
+const FIXING = 'Fixing an error that came up';
+
+/** What is happening now: one line whose words change, with a timer. Nothing is listed. */
+function liveMessage(first = 'Thinking') {
   const started = performance.now();
-  const steps = [];
-  const label = h('span', { class: 'v-label', text: 'Thinking' });
+  const label = h('span', { class: 'v-now', text: `${first}…` });
   const timer = h('span', { class: 'v-label', text: '0.0s' });
-  const list = h('ul', { class: 'v-steps' });
   const el = h('div', { class: 'v-msg-ai', 'aria-busy': 'true' },
     readout([led('amber', { pulse: true }), label, timer]),
-    list,
     h('div', { class: 'v-signal', 'aria-hidden': 'true' }));
   const tick = setInterval(() => { timer.textContent = seconds(performance.now() - started); }, 100);
-  let last = null;
+  let fixing = first === FIXING;
   return {
     el,
-    steps,
+    /** The compile that belongs to this line (onBuildEvent). */
+    job: null,
+    say(text) {
+      if (label.textContent !== `${text}…`) label.textContent = `${text}…`;
+    },
+    /** The agent's next step. After a failed compile, thinking and editing are the fix. */
     step(step) {
-      const [text] = stepLabel(step);
-      const now = performance.now();
-      if (last && last.label === text) return;
-      if (last) {
-        last.ms = now - last.at;
-        last.li.dataset.state = 'done';
-        last.li.querySelector('.v-led').dataset.state = 'green';
-        last.li.querySelector('.v-led').removeAttribute('data-pulse');
-        last.li.querySelector('.v-step-time').textContent = seconds(last.ms);
-      }
-      const li = h('li', { class: 'v-step', dataset: { state: 'live' } }, led('amber', { pulse: true }), h('span', { text: text }), h('span', { class: 'v-step-time' }));
-      list.append(li);
-      last = { label: text, at: now, li, ms: 0 };
-      steps.push(last);
-      label.textContent = text;
-      scrollIfNear();
+      this.say(fixing && (step.type === 'thinking' || CODE_STEPS.has(step.name)) ? FIXING : stepLabel(step));
+    },
+    compiled(ok) {
+      fixing = !ok;
+      if (fixing) this.say(FIXING);
     },
     finish() {
       clearInterval(tick);
-      if (last) last.ms = performance.now() - last.at;
-      return { ms: performance.now() - started, steps: steps.map((s) => ({ label: s.label, ms: Math.round(s.ms) })) };
+      return Math.round(performance.now() - started);
     },
   };
 }
@@ -430,10 +407,30 @@ function shake() {
 }
 
 
-/** Steps that mean the sketch is being written (the simulator's status line says so). */
+/** Steps that write the sketch: the parts are placed, and what follows shows in the chat. */
 const CODE_STEPS = new Set(['set_editor_code', 'edit_code', 'replace_in_code']);
 
-async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
+/** What the simulator's findings tell the agent, with the circuit as it is wired. */
+async function repairPrompt(check) {
+  const circuit = await impulse.sim.facts?.();
+  return simulatorFixPrompt(check, { wiring: circuit?.lines?.join('\n') || '', hasCircuit: !!circuit?.hasCircuit });
+}
+
+/** How the simulator check ended, as a card. */
+function tellCheck(check) {
+  if (!check.ok) chats.set({ status: 'error' });
+  append(verifyCard(chats.add({ role: 'card', kind: 'verify', result: check })));
+}
+
+/**
+ * One turn: the request, the answer, then wiring and checking what was built.
+ * @param {string} [textArg]  what the agent is asked; the composer's text when left out
+ * @param {{ mode?: string, show?: string|null, repair?: { answerId: string, check: object } }} [opts]
+ *   show: what the conversation shows as the message, when that is not the text itself (null: nothing).
+ *   repair: the simulator found a problem in the answer `answerId`. The agent
+ *   fixes it behind the status line and its new answer takes the old one's place.
+ */
+async function send(textArg, { mode: modeArg, show, repair = null } = {}) {
   const text = String(textArg ?? input.value).trim();
   if (busy) return;
   if (!text) {
@@ -443,21 +440,24 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   const useMode = modeArg || mode;
   if (useMode !== mode) setChatMode(useMode);
   const building = useMode === 'build';
+  const shown = repair ? null : show === undefined ? text : show;
 
   // Once Impulse AI has answered, don't wait for the server to say it still can:
   // a turn that fails on that says so itself, with a way to sign in.
   const ready = impulse.ai.info().ready ? { ok: true } : await impulse.ai.ensureModel();
   if (!ready.ok) {
     if (ready.needsSignIn) {
-      pending = { text, mode: useMode };
-      account.openSignIn({ pendingPrompt: text });
+      pending = { text, mode: useMode, show: shown, repair };
+      account.openSignIn({ pendingPrompt: shown });
       return;
     }
+    if (repair) tellCheck(repair.check);
     toast(ready.error || 'Impulse AI isn\'t available right now.');
     return;
   }
   const credits = account.status.credits;
   if (credits && credits.remaining < MIN_CREDITS) {
+    if (repair) tellCheck(repair.check);
     append(noticeCard({
       id: 'out', state: 'red', title: 'You\'re out of credits',
       text: `Your ${credits.planName} credits refill ${refillWhen(credits.periodEnd, credits.periodHours)}. Contact us to keep building now.`,
@@ -471,17 +471,18 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
     autosize();
   }
   setBusy(true);
-  chats.begin(text);
+  chats.begin(shown || text);
   // The question and the simulator are on screen before anything is waited for.
   setEmpty(false);
   halted = false;
-  const asked = userMessage({ id: 'sending', text });
-  const live = liveMessage();
-  append(asked);
+  const asked = shown ? userMessage({ id: 'sending', text: shown }) : null;
+  const live = liveMessage(repair ? FIXING : undefined);
+  liveTurn = live;
+  if (asked) append(asked);
   append(live.el);
   if (building) {
     bench.open('sim');
-    bench.simStatus('Placing the parts…');
+    bench.simStatus(repair ? '' : 'Placing the parts…');
   }
 
   // Builds need a sketch to write into: a new chat gets its own project.
@@ -497,16 +498,15 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
     }
   }
 
-  const userRecord = chats.add({ role: 'user', text, snapshot: impulse.ai.snapshot(text) });
-  asked.replaceWith(userMessage(userRecord));
+  if (asked) asked.replaceWith(userMessage(chats.add({ role: 'user', text: shown, snapshot: impulse.ai.snapshot(shown) })));
   chats.set({ status: 'working', mode: useMode });
   renderChats();
   // The board and the parts the message names, while the model is still reading it.
-  if (building) await impulse.sim.preview(text).catch((e) => console.warn('Could not show the parts', e));
+  if (building && !repair) await impulse.sim.preview(text).catch((e) => console.warn('Could not show the parts', e));
 
   const offStep = api.ai.onStep?.((step) => {
     live.step(step);
-    if (building && step.type === 'tool' && CODE_STEPS.has(step.name)) bench.simStatus('Writing the code…');
+    if (building && step.type === 'tool' && CODE_STEPS.has(step.name)) bench.simStatus('');
   });
   // Every model runs on the account's credits: show what this turn cost.
   const before = account.status.credits?.remaining ?? null;
@@ -517,26 +517,39 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
     result = { success: false, error: error?.message || 'Something went wrong.' };
   }
   offStep?.();
-  const { ms, steps } = live.finish();
+  const ms = live.finish();
+  liveTurn = null;
   await account.refresh();
   const after = account.status.credits?.remaining ?? null;
 
   const ok = !!result?.success;
-  const record = chats.add({
+  const used = before !== null && after !== null && before !== undefined && after !== undefined ? Math.max(0, Math.round((before - after) * 10) / 10) : 0;
+  // A repair's answer replaces the one it repaired. One that failed without
+  // anything for the person to do about it is told by the card below.
+  const answer = repair && chats.current.messages.find((m) => m.id === repair.answerId);
+  const silent = !!repair && !ok && !result?.stopped && !result?.code;
+  if (answer && ok) chats.update(answer.id, { text: result.data?.response || result.data?.content || answer.text, ms: answer.ms + ms, credits: answer.credits + used, applied: null });
+  const record = (ok || silent) && answer ? answer : chats.add({
     role: 'assistant',
     ok,
     stopped: !!result?.stopped,
     code: result?.code || null,
     text: ok ? (result.data?.response || result.data?.content || 'Done.') : result?.stopped ? 'Stopped. Nothing after this point was done.' : (result?.error || 'Something went wrong.'),
     prompt: ok ? null : text,
+    show: ok ? undefined : shown,
     mode: useMode,
     model: 'Impulse AI',
-    ms: Math.round(ms),
-    credits: before !== null && after !== null && before !== undefined && after !== undefined ? Math.max(0, Math.round((before - after) * 10) / 10) : 0,
-    steps,
+    ms,
+    credits: used,
   });
   const answerEl = assistantMessage(record);
-  live.el.replaceWith(answerEl);
+  const old = record === answer ? thread.querySelector(`[data-id="${CSS.escape(answer.id)}"]`) : null;
+  if (old) {
+    old.replaceWith(answerEl);
+    live.el.remove();
+  } else {
+    live.el.replaceWith(answerEl);
+  }
   chats.set({ status: ok ? 'ok' : result?.stopped ? 'stopped' : 'error' });
   setBusy(false);
   renderChats();
@@ -558,45 +571,40 @@ async function send(textArg, { mode: modeArg, autoFix = 0 } = {}) {
   if (edited) {
     bench.refreshCode();
     setBusy(true);
-    const checking = noticeCard({ id: 'checking', state: 'amber', title: 'Wiring the circuit…' });
-    const say = (text) => {
-      checking.querySelector('.v-card-head').lastChild.textContent = text;
-      bench.simStatus(text);
-    };
-    checking.querySelector('.v-led').setAttribute('data-pulse', '');
-    append(checking);
+    const checking = liveMessage('Wiring the circuit');
+    append(checking.el);
     let check = null;
     try {
       bench.simStatus('Wiring the circuit…');
       await impulse.sim.wire().catch(() => false);
       if (!halted) {
-        say('Checking it in the simulator…');
+        checking.say('Checking it in the simulator');
+        bench.simStatus('Checking it in the simulator…');
         check = await impulse.ai.verify();
       }
     } finally {
-      checking.remove();
+      checking.finish();
+      checking.el.remove();
       bench.simStatus('');
       setBusy(false);
     }
     if (halted) check = null;
-    if (check) {
-      const card = chats.add({ role: 'card', kind: 'verify', result: check });
-      append(verifyCard(card));
+    // A failed check goes back to the agent once, with what the run actually
+    // showed, before the person hears about it.
+    const again = check && !check.ok && !repair;
+    if (check && !again) {
+      tellCheck(check);
       // It works: leave it running where the person is looking.
       if (check.ok && bench.tab === 'sim') impulse.sim.run();
     }
     await loadProjectFiles();
     renderChats();
     chats.save();
-    // A failed check goes straight back to the agent once, with what the run
-    // actually showed. Waiting for a click and sending only the failing lines
-    // is what made this go round in circles.
-    if (check && !check.ok && autoFix < 1) {
-      const circuit = await impulse.sim.facts?.();
-      await send(simulatorFixPrompt(check, { wiring: circuit?.lines?.join('\n') || '', hasCircuit: !!circuit?.hasCircuit }), { mode: 'build', autoFix: autoFix + 1 });
-    }
+    if (again) await send(await repairPrompt(check), { mode: 'build', repair: { answerId: record.id, check } });
     return;
   }
+  // The repair changed nothing, or did not get through: what the check found still stands.
+  if (repair && !result?.stopped && (ok || silent)) tellCheck(repair.check);
   bench.simStatus('');
   chats.save();
 }
@@ -768,7 +776,8 @@ function buildRecordCard(m) {
   const card = h('div', { class: 'v-card v-build' },
     h('div', { class: 'v-card-head' }, led(m.ok ? 'green' : stopped ? 'amber' : 'red'), h('span', { text: m.title }), m.ms ? h('span', { class: 'v-step-time', text: seconds(m.ms) }) : null));
   if (!m.ok && !stopped && m.error?.hint) card.append(h('p', { text: m.error.hint }));
-  if (!m.ok && !stopped && m.error?.excerpt) card.append(h('pre', { class: 'v-card-log', text: m.error.excerpt }));
+  // The compiler's own words are under Output.
+  if (!m.ok && !stopped && m.error?.excerpt && !m.log?.length) card.append(h('pre', { class: 'v-card-log', text: m.error.excerpt }));
   // Arduino IDE's two memory sentences become two short meters; the full
   // sentences stay in the Output below.
   const memory = memoryRows(m.summary || []);
@@ -779,7 +788,7 @@ function buildRecordCard(m) {
     card.append(h('p', { class: /^\[PIN CHECK\]|^- |^Low memory/.test(line) ? 'v-build-pin' : 'v-build-summary', text: line.replace(/^\[PIN CHECK\] /, '') }));
   }
   const actions = [];
-  if (!m.ok && !stopped) actions.push(h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(fixPrompt(m), { mode: 'build' }) }, icon(ICON.debug), 'Fix it'));
+  if (!m.ok && !stopped) actions.push(h('button', { type: 'button', class: 'v-btn primary', onclick: () => send(fixPrompt(m), { mode: 'build', show: 'Fix it' }) }, icon(ICON.debug), 'Fix it'));
   if (m.ok && m.build === 'compile' && impulse.board.current().portPresent) actions.push(h('button', { type: 'button', class: 'v-btn', onclick: () => boardAction('upload') }, icon(ICON.upload), 'Upload to the board'));
   let fullLog = null;
   if (m.log?.length) {
@@ -821,6 +830,15 @@ function askUpload(request) {
 }
 
 function onBuildEvent(ev) {
+  // A compile the agent runs is a step of its work, not news.
+  if (ev.phase === 'start' && ev.kind === 'compile' && liveTurn && !boardBusy) {
+    liveTurn.job = ev.jobId;
+    return;
+  }
+  if (liveTurn && ev.jobId === liveTurn.job) {
+    if (ev.phase === 'done') liveTurn.compiled(ev.ok || ev.error?.code === 'CANCELLED');
+    return;
+  }
   if (ev.phase === 'start') {
     liveBuild?.stop();
     const name = boardLabel(ev.fqbn);
@@ -1095,7 +1113,7 @@ function renderChats() {
       nodes.push(h('div', { class: 'v-chat-group v-label', text: g }));
     }
     const isCurrent = c.id === chats.current.id;
-    const state = c.status === 'error' ? 'red' : c.status === 'working' || c.status === 'stopped' ? 'amber' : c.project ? 'green' : null;
+    const state = ['error', 'working', 'stopped'].includes(c.status) ? 'amber' : c.project ? 'green' : null;
     const more = h('button', { type: 'button', class: 'v-icon-btn v-chat-more', 'aria-label': `More for ${c.title}`, html: ICON.more });
     const row = h('div', { class: 'v-chat', 'aria-current': String(isCurrent) },
       h('button', { type: 'button', class: 'v-chat-open', 'aria-current': String(isCurrent), title: c.title, onclick: () => openChat(c.id) },
@@ -1343,6 +1361,7 @@ export async function startChatMode() {
     newChat: () => newChat(),
     openFolder: (path) => openExistingFolder(path),
     openBench: (tab) => bench.open(tab),
+    openPlot: () => bench.openPlot(),
     toggleBench: (tab) => bench.toggle(tab),
     closeBench: () => bench.hide(),
     focusComposer: () => input.focus(),

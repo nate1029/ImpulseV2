@@ -139,23 +139,6 @@ class NotificationManager {
   }
 
   /**
-   * Update progress notification
-   * @param {string} id - Notification ID
-   * @param {number} progress - New progress percentage
-   * @param {string} message - Optional new message
-   */
-  updateProgress(id, progress, message = null) {
-    const notification = this.notifications.get(id);
-    if (notification && notification.type === 'progress') {
-      notification.progress = progress;
-      if (message) {
-        notification.message = message;
-      }
-      this.sendToRenderer('notification:update', notification);
-    }
-  }
-
-  /**
    * Dismiss a notification
    * @param {string} id - Notification ID
    */
@@ -172,14 +155,6 @@ class NotificationManager {
   dismissAll() {
     this.notifications.clear();
     this.sendToRenderer('notification:dismissAll');
-  }
-
-  /**
-   * Get all active notifications
-   * @returns {Array} Array of notifications
-   */
-  getAll() {
-    return Array.from(this.notifications.values());
   }
 
   /**

@@ -63,6 +63,21 @@ function qemuAsset(arch, platform = process.platform, cpu = process.arch) {
 
 const exeName = (arch, platform = process.platform) => `qemu-system-${arch}${platform === 'win32' ? '.exe' : ''}`;
 
+/**
+ * Unpack a .tar.xz into a folder and remove the archive. The xz part is done
+ * here: the tar in Windows 10 can't read it, and Linux may have no xz.
+ */
+async function unpackTarXz(archive, dir) {
+  const { XzReadableStream } = require('xz-decompress');
+  const tarball = path.join(dir, 'unpacked.tar');
+  await pipeline(Readable.fromWeb(new XzReadableStream(Readable.toWeb(fs.createReadStream(archive)))), fs.createWriteStream(tarball));
+  fs.rmSync(archive, { force: true });
+  // Run in the folder: GNU tar takes the "C:" of a full path for a host name.
+  const untar = spawnSync('tar', ['-xf', 'unpacked.tar'], { cwd: dir, windowsHide: true });
+  fs.rmSync(tarball, { force: true });
+  if (untar.status !== 0) throw new Error(String(untar.stderr || untar.error?.message || '').trim() || 'tar failed');
+}
+
 class QemuManager extends EventEmitter {
   /**
    * @param {{ dataDir: string, bundledDir?: string|null }} opts
@@ -142,12 +157,11 @@ class QemuManager extends EventEmitter {
       throw new Error(`The downloaded ${label} didn't match its published checksum, so it was discarded. Try again later.`);
     }
     this._progress(`Unpacking ${label}…`, 100);
-    // bsdtar (macOS, Windows 10+) and GNU tar with xz both read .tar.xz.
-    const untar = spawnSync('tar', ['-xf', archive, '-C', staging], { windowsHide: true });
-    fs.rmSync(archive, { force: true });
-    if (untar.status !== 0) {
+    try {
+      await unpackTarXz(archive, staging);
+    } catch (e) {
       fs.rmSync(staging, { recursive: true, force: true });
-      throw new Error(`Could not unpack ${label}: ${String(untar.stderr || '').trim() || 'tar failed (is xz installed?)'}`);
+      throw new Error(`Could not unpack ${label}: ${e.message}`);
     }
     const exe = path.join(staging, 'qemu', 'bin', exeName(arch));
     if (!fs.existsSync(exe)) {
@@ -179,4 +193,4 @@ class QemuManager extends EventEmitter {
   }
 }
 
-module.exports = { QemuManager, qemuAsset, QEMU_RELEASE, HOSTS };
+module.exports = { QemuManager, qemuAsset, unpackTarXz, QEMU_RELEASE, HOSTS };
