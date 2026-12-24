@@ -1,0 +1,37 @@
+/* The way in: one card, in a dialog or on its own page. */
+.auth-dialog { width: min(440px, 100% - 24px); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0; border-radius: var(--r-window); background: none; color: inherit; overflow: auto; }
+.auth-dialog::backdrop { background: color-mix(in srgb, var(--coal) 62%, transparent); backdrop-filter: blur(5px); }
+.auth-dialog[open] { animation: rise var(--v-slow) var(--v-ease-out); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.auth-page { display: grid; place-items: center; min-height: calc(100svh - 65px); padding: 28px 12px 56px; }
+.auth-page .card { width: min(440px, 100%); }
+
+.card { position: relative; border: 1px solid var(--v-line-strong); border-radius: var(--r-window); color: var(--v-text); font: 400 16px/1.55 var(--v-sans); background: var(--v-raised); box-shadow: var(--v-shadow); overflow: hidden; }
+.card-in { padding: 20px 30px 26px; }
+.card-close { position: absolute; top: 10px; right: 10px; z-index: 1; }
+.card-mark { padding: 26px 30px 0; line-height: 0; }
+.card-mark .mark { width: 38px; height: 38px; }
+
+.card h1 { margin-bottom: 20px; font-size: 29px; line-height: 1.1; font-weight: 700; letter-spacing: -0.04em; }
+.card h1:focus { outline: none; }
+.sub { margin: -10px 0 20px; color: var(--v-text-2); font-size: 15px; line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere; }
+.sub strong { color: var(--v-text); font-weight: 500; }
+.note { display: flex; gap: 10px; margin-bottom: 20px; padding: 10px 12px; border: 1px solid var(--v-line); border-radius: 10px; background: var(--v-panel); color: var(--v-text-2); font-size: 13.5px; line-height: 1.45; }
+.note .led { margin-top: 7px; }
+
+.ways { display: grid; gap: 10px; }
+.btn.tall { min-height: 54px; font-size: 16.5px; }
+.btn.tall svg { width: 20px; height: 20px; }
+.text { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--v-line-strong); border-radius: var(--r-input); background: var(--v-panel); font-size: 16px; transition: border-color var(--v-fast) var(--v-ease-out), background var(--v-fast) var(--v-ease-out); }
+.text::placeholder { color: var(--v-text-3); }
+.text:hover { border-color: color-mix(in srgb, var(--v-line-strong) 60%, var(--v-text-3)); }
+.text:focus { outline: none; border-color: var(--v-focus); background: var(--v-raised); }
+.links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin-top: 14px; color: var(--v-text-3); font-size: 14.5px; }
+.link { display: inline-block; padding: 7px 0; border: 0; background: none; color: var(--v-text); font-size: 14.5px; cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.link:disabled { color: var(--v-text-3); cursor: default; text-decoration: none; }
+.fine { margin-top: 8px; color: var(--v-text-3); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
+.fine a { color: var(--v-text-2); text-decoration: underline; text-underline-offset: 2px; }
+.error { margin-top: 16px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--v-bad) 35%, var(--v-line)); border-radius: 10px; color: var(--v-bad); font-size: 14px; line-height: 1.45; }
+
+@media (max-width: 480px) { .card-in { padding: 18px 20px 22px; } .card-mark { padding: 22px 20px 0; } }
