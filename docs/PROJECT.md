@@ -151,7 +151,10 @@ Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
   build, a test database and stand-ins for Supabase and Anthropic; the server's
   85 tests pass.
 - **2026-12-24** Installers for Windows, Mac and Linux are built by GitHub, and
-  each is installed there on a clean machine and tried.
+  each is installed there on a clean machine and tried. That found, and fixed:
+  the board list could stay old after the ESP32 boards were installed; the Linux
+  package lacked libraries of the ESP32 emulator. Also fixed: a download of the
+  boards was cut off after 15 minutes, however well it was going.
 - **2026-12-24** Plug and play on Windows: tools inside the installer, boards set
   up at the first start. A small bar instead of the large part box in the
   simulator. ESP32 simulations share one compiled core. The hidden IDE page and
