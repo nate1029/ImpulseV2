@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1c1d21"/>
-      <stop offset="1" stop-color="#08090a"/>
-    </linearGradient>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)"/>
-  <rect x="102" y="102" width="820" height="820" rx="182" fill="none" stroke="#34343a" stroke-width="4"/>
-  <polyline points="232,512 344,512 428,260 596,764 680,512 724,512" fill="none" stroke="#f7f8f8" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="796" cy="512" r="40" fill="#71d083"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0c0c0d"/><g transform="translate(16 16) scale(.0325) translate(-512 -512)" fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"><path d="M512 826.7A314.7 314.7 0 0 0 805 397.2"/><path d="M667 238.2A314.7 314.7 0 0 0 197.3 512C197.3 610 239.5 689.2 320.3 689.2C456.8 689.2 617.7 524.2 696.4 394.8"/><circle cx="753" cy="302.3" r="60" fill="#fff" stroke="none"/></g></svg>

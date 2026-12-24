@@ -1,0 +1,1 @@
+{"version":1,"author":"Impulse","editor":"wokwi","parts":[{"type":"wokwi-arduino-uno","id":"uno","top":0,"left":0,"attrs":{}},{"type":"wokwi-hc-sr04","id":"sonar","top":-150,"left":60,"attrs":{}}],"connections":[["uno:5V","sonar:VCC","red",[]],["uno:GND.1","sonar:GND","black",[]],["uno:7","sonar:TRIG","green",[]],["uno:6","sonar:ECHO","blue",[]]]}

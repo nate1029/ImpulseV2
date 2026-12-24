@@ -12,9 +12,9 @@ This repository is public: never write passwords, keys or email addresses here.
 ## 1. How it all connects
 
 ```
- Website (Vercel) ──links only──▶ Impulse Cloud (Render) ◀──HTTPS── Desktop app (Windows, Mac, Linux)
-   pages, downloads               /account /admin /privacy             chat, simulator, arduino-cli
-        │                         /v1 (account)  /ai (AI requests)           │            │
+ Website (Vercel) ──four /v1 routes▶ Impulse Cloud (Render) ◀─HTTPS─ Desktop app (Windows, Mac, Linux)
+   pages, sign-in, downloads,     /account /admin /privacy             chat, simulator, arduino-cli
+   credits, contact               /v1 (account)  /ai (AI requests)           │            │
         ▼                              │            │                        │            ▼
  GitHub Releases ◀──updates────────────┼────────────┼────────────────────────┤      Arduino board (USB)
    installers                          ▼            ▼                        │
@@ -26,12 +26,14 @@ This repository is public: never write passwords, keys or email addresses here.
 ```
 
 - **Sign-in:** app or website › Google or GitHub › Supabase › back to the app
-  (`http://127.0.0.1:<port>`) or to `/account/`. Supabase says who the person is.
+  (`http://127.0.0.1:<port>`) or to the website's `/account/`. Supabase says who
+  the person is. The website's part waits for one setting: section 5a.
+- **A download:** website › sign in › `/account/` shows the installers.
 - **An AI request:** app › Impulse Cloud checks the account and credits › OpenAI
   or Anthropic › the answer streams back › the credits used are taken off.
 - **With their own key**, the app talks to OpenAI or Anthropic directly: no
   Impulse Cloud and no credits.
-- **More credits:** contact form (app or `/account/`) › admin console ›
+- **More credits:** contact form (app, or `/account/` on the website or the cloud) › admin console ›
   **Requests** › **Give credits**. Nothing is sold online.
 - **Building and uploading a sketch** happens on the person's computer with
   arduino-cli. The simulator runs there too.
@@ -52,7 +54,9 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 | GitHub sign-in | GitHub › Developer settings › OAuth Apps | unknown | one real account, checked |
 | Admin of the console | `ADMIN_EMAILS` on the server | the Impulse Gmail | checked 2026-12-24 |
 | OpenAI and Anthropic keys | on the server only | unknown | keys valid; **no request made yet on this server** |
-| Website | Vercel, `https://impulse-ide.vercel.app` | the partner (told) | checked 2026-12-24 |
+| Website, new | Vercel, `https://impulse-main-website.vercel.app`; the code is `website/` here | the partner | checked 2026-12-24; sign-in is a labelled preview until section 5a |
+| Website, old (3D) | Vercel, `https://impulse-ide.vercel.app`; from the partner's repository | the partner (told) | checked 2026-12-24 |
+| Partner's website repository | `github.com/Meet-1010/impulse-main-website`, private; a push to `main` puts the new website online | GitHub `Meet-1010` | checked 2026-12-24 |
 | Partner's repository | `github.com/Meet-1010/Impulse-IDE-v2` | GitHub `Meet-1010` | separate history, old cloud; never merge whole |
 | Old cloud server | Google Cloud Run, `impulse-cloud-1008821972739.us-west1.run.app` | unknown, see `cloud/DEPLOY.md` | still answers, nobody can sign in; to be shut down |
 | Domain | none yet | | |
@@ -68,7 +72,7 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 | `src/main/services/` | arduino-cli, uploads, serial, saved chats, updates |
 | `src/main/services/cloud/` | sign-in and credits in the app |
 | `cloud/` | Impulse Cloud: server, web pages, database migrations |
-| `website/` | the website; the partner works on it |
+| `website/` | the website: public pages, sign-in, downloads, account; the partner works on it |
 
 More: [ARCHITECTURE.md](../ARCHITECTURE.md) (how the code works),
 [SUPABASE.md](../cloud/SUPABASE.md) (accounts setup),
@@ -80,12 +84,13 @@ More: [ARCHITECTURE.md](../ARCHITECTURE.md) (how the code works),
 
 | Change | Also change |
 |---|---|
-| The cloud's address | `impulse.cloudUrl` in `package.json`; `render.yaml`; `cloud/.env` and `cloud/.env.example`; `cloud/SUPABASE.md`; `WEBSITE.md`; this file. `IMPULSE_CLOUD_URL` on Render. Supabase Site URL and redirect URLs. Google Branding: privacy link and authorized domain. The website's links. Then a new app release: **the address is built into the app** |
-| The website's address | `IMPULSE_WEBSITE_URL` on Render; Google Branding: home page and authorized domain; GitHub OAuth app homepage |
+| The cloud's address | `impulse.cloudUrl` in `package.json`; `render.yaml`; `cloud/.env` and `cloud/.env.example`; `cloud/SUPABASE.md`; `WEBSITE.md`; this file. `IMPULSE_CLOUD_URL` on Render. Supabase Site URL and redirect URLs. Google Branding: privacy link and authorized domain. The website's links. `website/vercel.json`. Then a new app release: **the address is built into the app** |
+| The website's address | Supabase redirect URLs; `IMPULSE_WEBSITE_URL` on Render; Google Branding: home page and authorized domain; GitHub OAuth app homepage |
 | The Supabase project | the four database and `SUPABASE_` values on Render and in `cloud/.env`; the callback address at Google and GitHub |
 | A key or password | Render and `cloud/.env`; then revoke the old one |
 | Where releases live | `build.publish` in `package.json`; `PRIVACY.md`, then `npm run privacy` in `cloud/`; the website's downloads |
 | The board packages new computers get | `version` in `src/main/services/toolchain.js`, then `npm run knowledge:recipes` and an ESP32 run in the simulator |
+| Where releases live | `build.publish` in `package.json`; `PRIVACY.md`, then `npm run privacy` in `cloud/`; the website's downloads (`website/src/lib/release.ts`) |
 | Database tables | a new file in `cloud/migrations/`, never an edit to an old one, with row level security on |
 
 A push to `main` **also deploys the cloud** on Render. If a deploy fails, the
@@ -102,6 +107,16 @@ address. The old one keeps running until the new one is checked.
 - [ ] New server checked: health, sign-in, a change in the admin console
 - [ ] New address in the code (section 4), installers rebuilt
 - [ ] Old Render service suspended, later deleted
+
+## 5a. In progress: sign-in on the website
+
+Details: [WEBSITE.md](WEBSITE.md), "Switch on real sign-in".
+
+- [ ] Supabase › URL Configuration: `https://impulse-main-website.vercel.app/**`
+      under Redirect URLs; Site URL no longer `http://localhost:3000`
+- [ ] Preview switched off in `website/vercel.json`, deployed, checked with Google
+      and with GitHub
+- [ ] One website address chosen for good, and `IMPULSE_WEBSITE_URL` set to it
 
 ## 6. Next
 
@@ -132,6 +147,8 @@ address. The old one keeps running until the new one is checked.
 | 2026-12 | Sign-in only with Google or GitHub, through Supabase | no email service, codes or passwords to run |
 | 2026-12 | No online payments; a contact button for credits | no payment provider yet |
 | 2026-12 | Website and cloud meet only through links | two people can work without breaking each other |
+| 2026-12 | Changed: people sign in, download and see their credits on the website; the admin console stays on the cloud | one site for people instead of two. The cloud is unchanged and still answers no other site: Vercel passes four routes on |
+| 2026-12 | The website shows downloads only after signing in | the partner's decision |
 | 2026-12 | Releases come from `nate1029/ImpulseV2` | no publishing rights on the partner's repository |
 | 2026-12 | While Impulse works, one changing status line; errors it is still fixing are not shown. A final failure, or anything the person must do, always is | less noise, still honest |
 | 2026-12 | The Windows installer carries arduino-cli and the ESP32 emulator; board packages (about 2 GB to download, 7 GB on the disk) are installed at the first start, in the versions we checked | nothing to install by hand, without an enormous installer |
@@ -149,6 +166,10 @@ Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 - **2026-12-24** The simulator follows the chosen board (an ESP32 was simulated
   as an Uno); the ESP32 emulator installs on Windows 10; one status line instead of a list of steps; errors that Impulse is
   still fixing are no longer shown.
+- **2026-12-24** New website in `website/`: flip-dot design, Google and GitHub
+  sign-in, downloads after signing in, credits and contact. Checked with this
+  repository's cloud on a test database and a stand-in for Supabase; not yet with
+  real Google or GitHub accounts. The 3D website it replaces is in the history.
 - **2026-12-24** Version 2.0.0-beta.3 prepared: Windows installer built and the
   packaged app checked; GitHub set up to build all installers; a Windows-only
   package that blocked Mac installs removed. This record started.

@@ -49,6 +49,7 @@ Supabase › **Authentication** › **URL Configuration**:
 - **Site URL**: `<cloud>`
 - **Redirect URLs**:
   - `<cloud>/**` (the account page and the admin console)
+  - `<website>/**` (people sign in on the website too; see [WEBSITE.md](../docs/WEBSITE.md))
   - `http://127.0.0.1:*/**` (the desktop app, which listens on a port of its own
     for the few seconds a sign-in takes)
 

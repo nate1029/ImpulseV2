@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Your account | Impulse</title>
+    <meta name="robots" content="noindex" />
+    <meta name="description" content="Sign in to Impulse, download it and see your credits." />
+    <meta name="theme-color" content="#0c0c0d" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <canvas id="backdrop" aria-hidden="true"></canvas>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Impulse, home"><span class="brand-mark" data-mark="44"></span><span class="wordmark">Impulse</span></a>
+        <span class="who-email" id="email"></span>
+        <a class="btn" id="admin" hidden>Admin</a>
+        <button class="btn" type="button" id="signOut" hidden>Sign out</button>
+        <a class="btn" href="/" id="back">Back to Impulse</a>
+      </div>
+    </header>
+
+    <main class="auth-page" id="main"></main>
+    <script type="module" src="/src/account.ts"></script>
+  </body>
+</html>
