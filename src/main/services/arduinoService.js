@@ -97,12 +97,16 @@ class ArduinoService {
   toolchainChanged() {
     this.coreIndexed = false;
     this._boards = null;
+    this._boardsLoading = null; // a list being read now is already out of date
     this._firmware.clear();
     this._lastBuild = null;
     this._portIdentity.clear();
     this._identifyAfter = 0;
     this._optionCache?.clear();
-    if (this.cacheDir) fs.rm(path.join(this.cacheDir, 'boards.json'), { force: true }).catch(() => {});
+    // Gone before this returns: the window asks for the boards right away and must not get the old list.
+    if (this.cacheDir) {
+      try { require('fs').rmSync(path.join(this.cacheDir, 'boards.json'), { force: true }); } catch { /* read again next time */ }
+    }
     // The daemon loaded the old cores and libraries.
     this.daemon?.restart();
   }
@@ -241,10 +245,12 @@ class ArduinoService {
   /** Read arduino-cli's board list, order it, remember it. Resolves [] when it cannot be read. */
   async _refreshBoards() {
     if (!this._boardsLoading) {
-      this._boardsLoading = (async () => {
+      const loading = (async () => {
         const reply = await this._rpc('BoardListAll', { search_args: [], include_hidden_boards: false });
         const fromDaemon = (reply?.boards || []).filter((b) => b.fqbn && b.name).map((b) => ({ name: b.name, fqbn: b.fqbn }));
         const boards = fromDaemon.length ? fromDaemon : await this.listBoardsWithSpawn();
+        // A core was installed meanwhile: whoever waits gets the new list.
+        if (this._boardsLoading !== loading) return this._refreshBoards();
         if (!boards.length) return [];
         const common = [
           'arduino:avr:uno', 'arduino:avr:nano', 'arduino:avr:nano:cpu=atmega328old', 'arduino:avr:mega',
@@ -263,7 +269,8 @@ class ArduinoService {
         // The index is refreshed after the list is read, never at the same time.
         this.ensureCoreIndexed();
         return sorted;
-      })().finally(() => { this._boardsLoading = null; });
+      })().finally(() => { if (this._boardsLoading === loading) this._boardsLoading = null; });
+      this._boardsLoading = loading;
     }
     return this._boardsLoading;
   }

@@ -22,6 +22,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) for macOS
    - Actions › Release: all three build jobs must pass.
    - Releases › the draft `Impulse IDE X.Y.Z`: installers for every platform plus `latest.yml`, `latest-mac.yml` and `latest-linux.yml`.
    - Each job also installs its own installer on GitHub's clean machine and tries it (`scripts/fresh-install.mjs`): setup, an Uno compile, an ESP32-S3 in the simulator. Its screenshots are attached to the run.
+   - The installers are uploaded before they are tried: with a red "Install and try it" step, don't publish even though the draft looks complete.
    - Still by hand: signing in, an AI build, an upload to a real board.
 
 4. **Publish** the draft. The website offers its installers at once: it asks GitHub for the newest release.

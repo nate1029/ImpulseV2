@@ -296,10 +296,8 @@ describe('ArduinoService', () => {
       await svc.listBoards();
       expect(spawnCalls).toBe(1);
 
-      // toolchainChanged() deletes boards.json and clears the memory cache
+      // toolchainChanged() deletes boards.json and clears the memory cache, before it returns
       svc.toolchainChanged();
-      // give the async rm a moment to complete
-      await new Promise((r) => setTimeout(r, 100));
       let exists = true;
       try { await fsp.access(pathMod.join(dir, 'boards.json')); } catch { exists = false; }
       expect(exists).toBe(false);
@@ -310,6 +308,22 @@ describe('ArduinoService', () => {
 
       await fsp.rm(dir, { recursive: true, force: true });
     });
+  });
+
+  it('a core installed while the board list is being read: the caller gets the new list, and it stays', async () => {
+    const svc = new ArduinoService();
+    svc.ensureCoreIndexed = async () => {};
+    const uno = { name: 'Uno', fqbn: 'arduino:avr:uno' };
+    const s3 = { name: 'ESP32S3', fqbn: 'esp32:esp32:esp32s3' };
+    let finishOld;
+    svc.listBoardsWithSpawn = jest.fn(async () => [uno, s3]).mockImplementationOnce(() => new Promise((r) => { finishOld = () => r([uno]); }));
+    const early = svc.listBoards();
+    await new Promise((r) => setImmediate(r));
+    svc.toolchainChanged();
+    const after = svc.listBoards();
+    await new Promise((r) => setImmediate(r));
+    finishOld();
+    for (const list of [await after, await early, await svc.listBoards()]) expect(list.map((b) => b.fqbn)).toContain(s3.fqbn);
   });
 
   // ===== compileHex cache =====

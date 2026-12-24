@@ -61,6 +61,7 @@ async function connect() {
 
 let failed = null;
 let shot = async () => {};
+let explain = async () => '';
 try {
   const ws = await connect();
   let id = 0;
@@ -72,6 +73,8 @@ try {
     if (result?.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result?.result?.value;
   };
+  explain = () => evaluate(`Promise.all([window.electronAPI.arduino.listBoards(), window.electronAPI.toolchain.status()]).then(([boards, tools]) => JSON.stringify({
+    shown: window.state.boards.length, installed: boards.data?.length, esp32: boards.data?.filter(b => b.fqbn.startsWith('esp32:')).length, tools: tools.data, sim: window.simManager.notice.textContent }))`);
   shot = async (name) => {
     const { result } = await send('Page.captureScreenshot', { format: 'png' });
     if (result?.data) fs.writeFileSync(path.join(shots, `${process.platform}-${name}.png`), Buffer.from(result.data, 'base64'));
@@ -135,6 +138,7 @@ try {
   failed = err;
   say(`FAILED: ${err.message}`);
   await Promise.race([shot('failed').catch(() => {}), sleep(5000)]);
+  console.log(await Promise.race([explain().catch(e => e.message), sleep(60_000)]));
   console.log(output.slice(-4000));
 }
 app.kill();

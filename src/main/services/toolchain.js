@@ -271,14 +271,15 @@ class Toolchain extends EventEmitter {
     return res.status === 0 ? 'ok' : 'missing';
   }
 
+  /** `timeout` is how long arduino-cli may stay silent: 2 GB on a slow connection takes as long as it takes. */
   _run(cli, args, { timeout = 15 * 60 * 1000, onOutput } = {}) {
     return new Promise((resolve) => {
       const proc = spawn(cli, args, { windowsHide: true });
       let out = '';
       let err = '';
       const timer = setTimeout(() => { proc.kill(); resolve({ success: false, stdout: out, stderr: `${err}\nTimed out` }); }, timeout);
-      proc.stdout.on('data', (d) => { out += d; onOutput?.(String(d)); });
-      proc.stderr.on('data', (d) => { err += d; onOutput?.(String(d)); });
+      proc.stdout.on('data', (d) => { out += d; timer.refresh(); onOutput?.(String(d)); });
+      proc.stderr.on('data', (d) => { err += d; timer.refresh(); onOutput?.(String(d)); });
       proc.on('error', (e) => { clearTimeout(timer); resolve({ success: false, stdout: out, stderr: e.message }); });
       proc.on('close', (code) => { clearTimeout(timer); resolve({ success: code === 0, stdout: out, stderr: err }); });
     });

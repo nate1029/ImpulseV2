@@ -15,7 +15,9 @@ npm run build      # type-checks, then builds dist/
 
 1. Vercel › **Add New** › **Project** › import `nate1029/ImpulseV2`.
 2. **Project Name** `impulseide`; it becomes the address. **Root Directory** `website`.
-   Everything else is in `vercel.json`.
+   Everything else is in `vercel.json`. Two project settings have to stay as Vercel sets them:
+   "Include files outside the root directory in the Build Step" on (the server is in `../cloud`),
+   and Fluid compute on (an AI answer may take 5 minutes).
 3. **Environment Variables**: the names and values in `cloud/.env`
    ([what each one is](../cloud/SUPABASE.md#6-the-servers-settings)), for **Production** only.
 4. **Deploy**. From then on every push to `main` does it again. The build updates the
