@@ -108,9 +108,9 @@ build fails, the version before it keeps running.
 
 ## 6. Next
 
-1. Finish section 5 **before** releasing: the address is inside the app.
-2. Release 2.0.0-beta.3: push the tag, let GitHub build, publish. The website
-   offers it by itself.
+1. Finish section 5. The address is inside the released app: keep it working.
+2. Decide the free plan: the live setting is 200 credits every 5 hours
+   (admin console › Settings).
 3. Install it by hand once on a second Windows computer and on a Mac: sign in,
    build with the AI, upload to a real board. An ESP32 build with the real AI
    has not been repeated since the simulator was fixed.
@@ -145,7 +145,8 @@ build fails, the version before it keeps running.
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
 - **2026-12-25** The one site went live at `https://impulseide.vercel.app`. Version
-  2.0.0-beta.3 tagged; GitHub builds its installers into a draft release.
+  2.0.0-beta.3, the first public one, released for Windows, Mac and Linux. Not
+  yet tried by hand: sign-in and a real AI answer from the installed app.
 - **2026-12-24** One site: the partner's website (pull request 1) reviewed and
   merged, and the server moved into its Vercel project, with the admin console.
   Render, Docker and Cloud Run files removed, and with them the preview sign-in,
