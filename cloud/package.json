@@ -11,7 +11,6 @@
     "dev": "node --env-file=.env --watch scripts/serve.js",
     "start": "node --env-file-if-exists=.env scripts/serve.js",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "privacy": "node scripts/privacy-page.mjs",
     "test": "node --test --test-concurrency=1 --test-timeout=30000 test/*.test.js"
   },
   "dependencies": {

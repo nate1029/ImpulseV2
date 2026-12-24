@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report security problems privately through GitHub: **Security › Report a vulnerability** on https://github.com/Meet-1010/Impulse-IDE-v2/security. Don't open a public issue for them.
+Please report security problems privately through GitHub: **Security › Report a vulnerability** on https://github.com/nate1029/ImpulseV2/security. Don't open a public issue for them.
 
 Include what you found, how to reproduce it, and what an attacker could do with it. You'll get an answer within a week, and we'll agree on a disclosure date once a fix is ready.
 

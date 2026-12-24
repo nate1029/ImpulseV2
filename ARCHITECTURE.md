@@ -74,9 +74,9 @@ src/
     ├── simulation/                 # The simulator (see below)
     └── renderer.js                 # The engine, and the window.impulse bridge the chat drives it through
 
-cloud/                              # Impulse Cloud (Hono + Postgres, a container on Render)
+website/                            # The website and the admin console (Vite); api/index.js runs cloud/ on Vercel
+cloud/                              # Impulse Cloud, the server (Hono + Postgres)
 ├── src/                            # auth, credits, pricing, gateway, account API, admin API, settings
-├── public/                         # /sign-in/, /admin/
 ├── migrations/                     # Every table, with row level security on
 ├── scripts/                        # serve, migrate, seed-demo, fake-anthropic
 └── test/                           # node --test against a scratch Postgres

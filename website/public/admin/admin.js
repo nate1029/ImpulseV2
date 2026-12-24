@@ -65,7 +65,7 @@ async function call(method, path, body) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* an empty answer */ }
-  if (res.status === 401) { location.href = '/sign-in/?next=/admin/'; throw new ApiError('Signed out'); }
+  if (res.status === 401) { location.href = '/account/?next=admin'; throw new ApiError('Signed out'); }
   if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`);
   return data;
 }
@@ -584,7 +584,7 @@ function gate(text, led, actions = []) {
 
 async function signOut() {
   if (adminSupabase) await adminSupabase.auth.signOut();
-  location.href = '/sign-in/?next=/admin/';
+  location.href = '/account/?next=admin';
 }
 
 async function start() {
@@ -599,7 +599,9 @@ async function start() {
     headers: token ? { authorization: `Bearer ${token}` } : {},
   });
   if (res.status === 401) {
-    location.replace('/sign-in/?next=/admin/');
+    // A session the server no longer accepts would send people back and forth.
+    if (token) await adminSupabase.auth.signOut({ scope: 'local' });
+    location.replace('/account/?next=admin');
     return;
   }
   if (res.status === 403) {

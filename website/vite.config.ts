@@ -1,34 +1,34 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+import { toHtml } from './markdown'
 
 const root = import.meta.dirname
-// Impulse Cloud's address is written down once: in vercel.json, which passes /v1 on to it.
-const { rewrites } = JSON.parse(readFileSync(resolve(root, 'vercel.json'), 'utf8'))
-const CLOUD = process.env.IMPULSE_CLOUD_URL || new URL(rewrites[0].destination).origin
+/** Impulse Cloud while developing: `npm run dev` in cloud/. On Vercel it is this same site. */
+const CLOUD = process.env.IMPULSE_CLOUD_URL || 'http://localhost:8787'
+// Both are public. Without them the page asks /v1/config when someone signs in.
+const { SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey } = process.env
 
-/** Where people sign in: the public address and key the server gives every visitor. Asked once per build, so nobody waits for a sleeping server. */
-async function signInService() {
-  try {
-    const { supabase } = await (await fetch(`${CLOUD}/v1/config`, { signal: AbortSignal.timeout(90_000) })).json()
-    return supabase?.url && supabase?.anonKey ? supabase : null
-  } catch {
-    console.warn(`${CLOUD} did not answer. The site will ask it when someone signs in.`)
-    return null
-  }
+/** /privacy/ is the repository's PRIVACY.md. */
+const policy: Plugin = {
+  name: 'privacy-policy',
+  transformIndexHtml: { order: 'pre', handler: (html) => html.replace('<!-- PRIVACY.md -->', () => toHtml(readFileSync(resolve(root, '../PRIVACY.md'), 'utf8'))) },
 }
+/** The console's page is a plain file in public/, which the development server only finds by its full name. */
+const admin: Plugin = {
+  name: 'admin-page',
+  configureServer: ({ middlewares }) => { middlewares.use((req, _res, next) => { if (/^\/admin\/?($|\?)/.test(req.url!)) req.url = '/admin/index.html'; next() }) },
+}
+const proxy = Object.fromEntries(['/v1', '/admin/api'].map(path => [path, { target: CLOUD, changeOrigin: true }]))
 
-export default defineConfig(async ({ command }) => {
-  const proxy = { '/v1': { target: CLOUD, changeOrigin: true } }
-  const building = command === 'build' && process.env.VITE_PREVIEW_ACCOUNTS !== '1'
-  return {
-    define: { __CLOUD__: JSON.stringify(CLOUD), __SIGN_IN__: JSON.stringify(building ? await signInService() : null) },
-    server: { port: 5190, strictPort: true, proxy },
-    preview: { port: 5191, strictPort: true, proxy },
-    build: {
-      target: 'es2022',
-      // Three static pages: home, the account page and the privacy note.
-      rollupOptions: { input: { home: resolve(root, 'index.html'), account: resolve(root, 'account/index.html'), privacy: resolve(root, 'privacy/index.html') } },
-    },
-  }
+export default defineConfig({
+  plugins: [policy, admin],
+  define: { __SIGN_IN__: JSON.stringify(url && anonKey ? { url, anonKey } : null) },
+  server: { port: 5190, strictPort: true, proxy, fs: { allow: ['..'] } },
+  preview: { port: 5191, strictPort: true, proxy },
+  build: {
+    target: 'es2022',
+    // Three static pages: home, the account page and the privacy policy. The admin console is in public/admin/.
+    rollupOptions: { input: { home: resolve(root, 'index.html'), account: resolve(root, 'account/index.html'), privacy: resolve(root, 'privacy/index.html') } },
+  },
 })

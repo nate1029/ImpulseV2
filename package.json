@@ -11,16 +11,16 @@
     "name": "Meet Chauhan",
     "email": "meetsc03@gmail.com"
   },
-  "homepage": "https://github.com/Meet-1010/Impulse-IDE-v2#readme",
+  "homepage": "https://impulseide.vercel.app",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Meet-1010/Impulse-IDE-v2.git"
+    "url": "git+https://github.com/nate1029/ImpulseV2.git"
   },
   "bugs": {
-    "url": "https://github.com/Meet-1010/Impulse-IDE-v2/issues"
+    "url": "https://github.com/nate1029/ImpulseV2/issues"
   },
   "impulse": {
-    "cloudUrl": "https://impulse-ide-cloud.onrender.com"
+    "cloudUrl": "https://impulseide.vercel.app"
   },
   "license": "MIT",
   "engines": {
@@ -39,8 +39,8 @@
     "build:all": "npm run build:renderer && electron-builder --win --mac --linux",
     "install:mac": "node scripts/install-mac.mjs",
     "test": "jest",
-    "lint": "eslint src/ scripts/ test/ bin/ cloud/src/ cloud/scripts/ cloud/test/ cloud/public/ --ext .js,.mjs",
-    "lint:fix": "eslint src/ scripts/ test/ bin/ cloud/src/ cloud/scripts/ cloud/test/ cloud/public/ --ext .js,.mjs --fix",
+    "lint": "eslint src/ scripts/ test/ bin/ cloud/src/ cloud/scripts/ cloud/test/ website/public/ --ext .js,.mjs",
+    "lint:fix": "eslint src/ scripts/ test/ bin/ cloud/src/ cloud/scripts/ cloud/test/ website/public/ --ext .js,.mjs --fix",
     "audit": "npm audit --omit=dev",
     "test:smoke": "node scripts/smoke.mjs",
     "notices": "node scripts/third-party-notices.mjs",

@@ -1,21 +1,26 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "VITE_PREVIEW_ACCOUNTS=1 npm run build",
+  "installCommand": "npm ci && npm ci --prefix ../cloud --omit=dev",
+  "buildCommand": "npm run build && node ../cloud/scripts/migrate.js",
+  "regions": [
+    "bom1"
+  ],
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 300
+    }
+  },
   "rewrites": [
     {
-      "source": "/v1/:path(config|me|usage|upgrade-request)",
-      "destination": "https://impulse-ide-cloud.onrender.com/v1/:path"
+      "source": "/:path(health|v1/.*|ai/.*|admin/api/.*)",
+      "destination": "/api"
     }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex"
-        },
         {
           "key": "X-Content-Type-Options",
           "value": "nosniff"

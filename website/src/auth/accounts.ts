@@ -1,13 +1,11 @@
 // Impulse accounts, the same ones the app uses. Supabase says who someone is
 // (Google or GitHub only); Impulse Cloud keeps their credits and answers under
-// /v1 on this site's own address, which vercel.json passes on to it.
+// /v1 on this site's own address (api/index.js).
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { keep, recall } from '../lib/shell'
 
 export type Provider = 'google' | 'github'
 export interface Member { name: string; email: string }
 export interface Accounts {
-  readonly preview: boolean
   /** The signed-in person, if any. Throws when coming back from Google or GitHub did not work. */
   current(): Promise<Member | null>
   /** Leaves the page; people come back to /account/. */
@@ -17,17 +15,18 @@ export interface Accounts {
   api<T>(path: 'me' | 'usage' | 'upgrade-request', body?: object): Promise<T>
 }
 
+/** Did the admin console send them here to sign in? */
+export const forAdmin = () => new URLSearchParams(location.search).get('next') === 'admin'
+
 /** An error whose message is written for the person reading it. */
 export class AccountError extends Error {
   constructor(message: string, readonly code: 'signed-out' | '' = '') { super(message) }
 }
 
 const LATER = 'Impulse is not answering. Try again in a minute.'
-/** The server sleeps after a quiet spell and can take a minute to wake. */
-const PATIENCE = 90_000
+const PATIENCE = 30_000
 
 class CloudAccounts implements Accounts {
-  readonly preview = false
   /** What the address said on arrival, before the sign-in library tidies it. */
   private arrival = new URLSearchParams(location.search)
   private constructor(private db: SupabaseClient) {}
@@ -51,7 +50,7 @@ class CloudAccounts implements Accounts {
   }
 
   async signIn(provider: Provider) {
-    const { error } = await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/account/` } })
+    const { error } = await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/account/${forAdmin() ? '?next=admin' : ''}` } })
     if (error) throw new AccountError(LATER)
   }
 
@@ -78,19 +77,8 @@ class CloudAccounts implements Accounts {
   }
 }
 
-const TRYING = 'impulse-site-preview'
-/** Walks through the pages without a real account. Lasts until the tab closes. */
-class PreviewAccounts implements Accounts {
-  readonly preview = true
-  async current() { return recall('session', TRYING) ? { name: 'there', email: 'Preview' } : null }
-  async signIn() { keep('session', TRYING, '1'); location.assign('/account/') }
-  async signOut() { keep('session', TRYING, null) }
-  async api(): Promise<never> { throw new AccountError('Not in the preview.') }
-}
-
 /** A quick answer for the header, without loading anything: is a session stored here? */
 export function looksSignedIn(): boolean {
-  if (import.meta.env.VITE_PREVIEW_ACCOUNTS === '1') return !!recall('session', TRYING)
   try { return Object.keys(localStorage).some(k => /^sb-.+-auth-token(\.0)?$/.test(k)) } catch { return false }
 }
 
@@ -102,7 +90,6 @@ export function openAccounts(): Promise<Accounts> {
   return open
 }
 async function connect(): Promise<Accounts> {
-  if (import.meta.env.VITE_PREVIEW_ACCOUNTS === '1') return new PreviewAccounts()
   let service = __SIGN_IN__
   try { service ??= (await (await fetch('/v1/config', { signal: AbortSignal.timeout(PATIENCE) })).json()).supabase } catch { /* said below */ }
   if (!service?.url) throw new AccountError(LATER)

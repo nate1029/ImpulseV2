@@ -54,7 +54,7 @@ const { ProblemReporter } = require('./services/problemReporter');
 
 // Where problem reports go: the GitHub repository in package.json.
 const pkg = require('../../package.json');
-const reportRepo = /github\.com\/([^/]+\/[^/#]+)/.exec(pkg.bugs?.url || '')?.[1]?.replace(/\/issues$/, '') || 'Meet-1010/Impulse-IDE-v2';
+const reportRepo = /github\.com\/([^/]+\/[^/#]+)/.exec(pkg.bugs?.url || '')?.[1]?.replace(/\/issues$/, '') || 'nate1029/ImpulseV2';
 const problemReporter = new ProblemReporter({
   userDataDir: app.getPath('userData'),
   logFile: path.join(app.getPath('logs'), 'impulse.log'),

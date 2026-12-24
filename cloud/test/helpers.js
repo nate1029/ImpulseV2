@@ -148,7 +148,6 @@ export function testConfig(overrides = {}) {
     anthropic: { apiKey: 'test-anthropic-key', baseURL: 'http://127.0.0.1:9' },
     openai: { apiKey: 'test-openai-key', baseURL: 'http://127.0.0.1:9' },
     adminEmails: ['owner@impulse.test'],
-    trustedOrigins: [], websiteURL: 'https://impulse-ide.vercel.app',
     ...overrides,
   };
 }

@@ -1,6 +1,6 @@
 # Impulse
 
-**[impulse-ide.vercel.app](https://impulse-ide.vercel.app)** · [Releases](https://github.com/Meet-1010/Impulse-IDE-v2/releases) · [Changelog](CHANGELOG.md) · [Project record](docs/PROJECT.md)
+**[impulseide.vercel.app](https://impulseide.vercel.app)** · [Releases](https://github.com/nate1029/ImpulseV2/releases) · [Changelog](CHANGELOG.md) · [Project record](docs/PROJECT.md)
 
 An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the board should do: Impulse writes the sketch, wires the circuit, runs it in the simulator, checks it against hardware tests, and uploads it to the board. One chat, with the simulator beside it.
 
@@ -77,7 +77,7 @@ Example and part tests compile real sketches; tests whose libraries aren't insta
 npm run build:mac    # or build:win, build:linux
 ```
 
-Signing and release steps: [docs/BUILD_AND_SIGN.md](docs/BUILD_AND_SIGN.md), [docs/RELEASE.md](docs/RELEASE.md). Auto-update reads GitHub Releases from `Meet-1010/Impulse-IDE-v2`.
+Signing and release steps: [docs/BUILD_AND_SIGN.md](docs/BUILD_AND_SIGN.md), [docs/RELEASE.md](docs/RELEASE.md). Auto-update reads GitHub Releases from `nate1029/ImpulseV2`.
 
 ## Security model
 
@@ -95,6 +95,7 @@ src/renderer/    the engine behind the chat (editor, boards, builds, serial, des
 src/renderer/vibe/         the chat: everything people see
 src/renderer/simulation/   AVR, RP2040 and ESP32 runners, boards, circuit engine, parts and devices, canvas, examples, headless runner (see ARCHITECTURE.md)
 src/cli/         impulse-test, the command-line hardware test runner (bin/impulse-test.mjs)
-cloud/           Impulse Cloud: accounts, credits, the AI gateway, the admin console (Hono + Postgres; a container on Render)
+website/         the website: home, sign-in, downloads, account, the admin console; it also runs the server (website/api/)
+cloud/           Impulse Cloud, the server: accounts, credits, the AI gateway (Hono + Postgres)
 scripts/smoke.mjs, scripts/e2e.mjs   smoke and end-to-end tests of the built app
 ```

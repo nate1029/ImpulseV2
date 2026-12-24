@@ -4,7 +4,7 @@ import './styles/member.css'
 import { AccountError, type Accounts, type Member } from './auth/accounts'
 import { $, animate } from './lib/canvas'
 import { Panel, words } from './lib/panel'
-import { DOWNLOADS, RELEASE, notes, thisSystem, type System } from './lib/release'
+import { RELEASES, SYSTEMS, newestRelease, thisSystem, type Release, type System } from './lib/release'
 
 interface Me {
   user: { name: string; email: string }
@@ -16,30 +16,41 @@ interface Usage { recent: { at: string; credits: number }[] }
 
 const arrow = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6.5 11 12 16.5 17.5 11M5 20h14"/></svg>'
 
-function downloads(): string {
+function downloads({ files }: Release): string {
   const mine = thisSystem()
-  const order = (Object.keys(DOWNLOADS) as System[]).sort((a, b) => Number(b === mine) - Number(a === mine))
+  const order = (Object.keys(SYSTEMS) as System[]).filter(id => files[id].length).sort((a, b) => Number(b === mine) - Number(a === mine))
   return order.map((id) => {
-    const { name, how, files } = DOWNLOADS[id]
-    return `<section class="system${id === mine ? ' mine' : ''}"><h2>${name}</h2>${files.map(f => `<a class="file" href="${f.href}" data-file>${arrow}<span><strong>${f.label}</strong><small>${f.detail}</small></span></a>`).join('')}<p>${how}</p></section>`
+    const { name, how } = SYSTEMS[id]
+    return `<section class="system${id === mine ? ' mine' : ''}"><h2>${name}</h2>${files[id].map(f => `<a class="file" href="${f.href}" data-file>${arrow}<span><strong>${f.label}</strong><small>${f.detail}</small></span></a>`).join('')}<p>${how}</p></section>`
   }).join('')
 }
 
-const PAGE = (preview: boolean) => `
+async function offer() {
+  const version = $('#version')
+  try {
+    const release = await newestRelease()
+    if (!release) { version.textContent = 'The first version is on its way. Come back soon.'; return }
+    version.innerHTML = `Version ${release.version}. Free and open source. <a href="${release.notes}" target="_blank" rel="noopener">What’s in it</a>`
+    $('#systems').innerHTML = downloads(release)
+  } catch {
+    version.innerHTML = `The list of downloads did not load. <a href="${RELEASES}" target="_blank" rel="noopener">Find them on GitHub</a>`
+  }
+}
+
+const PAGE = `
 <div class="greeting"><canvas id="hello" aria-hidden="true"></canvas></div>
-${preview ? '<p class="banner">Preview. Sign-in isn’t connected yet, so no account was made. The downloads are real.</p>' : '<p class="banner" id="news" hidden></p>'}
+<p class="banner" id="news" hidden></p>
 <section class="get" id="download" aria-labelledby="get-title">
   <h1 id="get-title">Download Impulse</h1>
-  <p class="version">Version ${RELEASE.version}. Free and open source. <a href="${notes}" target="_blank" rel="noopener">What’s in it</a></p>
+  <p class="version" id="version" role="status">Looking for the newest version…</p>
   ${thisSystem() ? '' : '<p class="version">Impulse runs on a computer. Open this page there and sign in to install it.</p>'}
-  <div class="systems">${downloads()}</div>
-  ${RELEASE.usesAccount ? '' : '<p class="version">This beta is from before Impulse accounts: its AI runs with your own key or a free model on your computer. The next version signs in with this account.</p>'}
+  <div class="systems" id="systems"></div>
 </section>
-${preview ? '' : `<section class="credits" aria-labelledby="credits-title">
+<section class="credits" aria-labelledby="credits-title">
   <div>
     <h2 id="credits-title">Credits left</h2>
     <p class="left" id="left">…</p>
-    <p id="plan" role="status">Asking the server. It can take a minute to wake up.</p>
+    <p id="plan" role="status">Loading…</p>
     <button type="button" class="btn" id="again" hidden>Try again</button>
   </div>
   <form id="more" hidden>
@@ -49,7 +60,7 @@ ${preview ? '' : `<section class="credits" aria-labelledby="credits-title">
     <p id="sent" role="status"></p>
   </form>
   <div class="used" id="used" hidden><h2>Recent use</h2><table><thead><tr><th scope="col">When</th><th scope="col">Credits</th></tr></thead><tbody></tbody></table></div>
-</section>`}
+</section>
 <footer class="end"><a href="/">Back to the website</a><a href="/privacy/">Privacy</a></footer>`
 
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 })
@@ -57,8 +68,8 @@ const every = (hours: number | null) => (!hours ? 'every month' : hours === 1 ? 
 
 export function showMember(main: HTMLElement, accounts: Accounts, member: Member) {
   main.className = 'member-page'
-  main.innerHTML = PAGE(accounts.preview)
-  $('#email').textContent = accounts.preview ? 'Preview' : member.email
+  main.innerHTML = PAGE
+  $('#email').textContent = member.email
   $('#back').hidden = true
 
   const out = $<HTMLButtonElement>('#signOut')
@@ -77,11 +88,17 @@ export function showMember(main: HTMLElement, accounts: Accounts, member: Member
   const still = animate(sign.canvas, (_t, dt) => { sign.step(dt); sign.paint() })
   const say = (text: string) => { says = text; draw(); if (still) { sign.step(0, true); sign.paint() } }
   let back = 0
-  for (const a of main.querySelectorAll('[data-file]')) a.addEventListener('click', () => { say('On its way'); clearTimeout(back); back = window.setTimeout(() => say(hello), 7000) })
+  $('#systems').addEventListener('click', (e) => {
+    if (!(e.target as Element).closest('[data-file]')) return
+    say('On its way')
+    clearTimeout(back)
+    back = window.setTimeout(() => say(hello), 7000)
+  })
+  offer()
 
   // The section did not exist yet when the browser looked for #download.
   if (location.hash === '#download') $('#download').scrollIntoView()
-  if (!accounts.preview) credits(accounts, leave)
+  credits(accounts, leave)
 }
 
 async function credits(accounts: Accounts, leave: () => void) {
@@ -95,11 +112,11 @@ async function credits(accounts: Accounts, leave: () => void) {
 
   const load = async () => {
     again.hidden = true
-    plan.textContent = 'Asking the server. It can take a minute to wake up.'
+    plan.textContent = 'Loading…'
     try {
       // This first question also opens the account on Impulse Cloud, with its welcome credits.
       const me = await accounts.api<Me>('me')
-      if (me.isAdmin) { const a = $<HTMLAnchorElement>('#admin'); a.href = `${__CLOUD__}/admin/`; a.hidden = false }
+      if (me.isAdmin) { const a = $<HTMLAnchorElement>('#admin'); a.href = '/admin/'; a.hidden = false }
       if (me.announcement) { const n = $('#news'); n.textContent = me.announcement; n.hidden = false }
       const c = me.credits
       if (!c) { plan.textContent = 'Your credits start once your email address is confirmed.'; return }

@@ -32,8 +32,6 @@ export function loadConfig(env = process.env) {
         baseURL: (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, ''),
       },
       adminEmails: list(env.ADMIN_EMAILS).map((e) => e.toLowerCase()),
-      trustedOrigins: list(env.TRUSTED_ORIGINS),
-      websiteURL: (env.IMPULSE_WEBSITE_URL || 'https://impulse-ide.vercel.app').replace(/\/+$/, ''),
     },
   };
 }

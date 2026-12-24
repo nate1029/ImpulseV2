@@ -397,7 +397,9 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
       if (who.error) return who.error;
       if (!manifestCache.value || Date.now() - manifestCache.at > MANIFEST_TTL_MS) {
         // Serve the precomputed row if it exists; otherwise compute live (first run / tests).
-        const { rows } = await pool.query(`select data from knowledge_manifest where id = 1`);
+        const { rows } = await pool.query(`select data, generated_at < now() - interval '1 day' as old from knowledge_manifest where id = 1`);
+        // Nothing runs on a schedule: whoever asks when it is a day old has it made again for the next one.
+        if (!rows[0] || rows[0].old) background(refreshPlaybooks(pool).then(() => refreshManifest(pool)));
         const value = rows[0]?.data || { version: 1, generatedAt: new Date().toISOString(), days: 30, signatures: await topSignatures(pool, { days: 30, limit: 50 }) };
         manifestCache = { at: Date.now(), value };
       }

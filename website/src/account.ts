@@ -1,7 +1,7 @@
 import './styles/base.css'
 import './styles/auth.css'
 import './lib/shell'
-import { AccountError, openAccounts, type Accounts, type Member } from './auth/accounts'
+import { AccountError, forAdmin, openAccounts, type Accounts, type Member } from './auth/accounts'
 import { mountAuth } from './auth/view'
 import { wireMarks } from './lib/mark'
 import { mountBackdrop } from './lib/signs'
@@ -21,6 +21,7 @@ function enter(problem?: string) {
 async function start() {
   let accounts: Accounts
   let member: Member | null
+  const toAdmin = forAdmin()
   try {
     accounts = await openAccounts()
     member = await accounts.current()
@@ -29,6 +30,7 @@ async function start() {
     return enter(e instanceof AccountError ? e.message : 'Something went wrong. Try again.')
   }
   if (!member) return enter()
+  if (toAdmin) return location.replace('/admin/')
   backdrop.remove()
   // Loaded only for people who are in, and the download links with it.
   ;(await import('./member')).showMember(main, accounts, member)

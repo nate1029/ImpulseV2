@@ -1,39 +1,41 @@
-// The installers people get after signing in. For a new release, change this and nothing else.
-export const RELEASE = {
-  version: '2.0.0-beta.2',
-  repo: 'Meet-1010/Impulse-IDE-v2',
-  /** False while the app on offer is from before Impulse accounts: the page then says so. */
-  usesAccount: false,
-}
-
-const file = (name: string) => `https://github.com/${RELEASE.repo}/releases/download/v${RELEASE.version}/${name}`
-const v = RELEASE.version
-export const notes = `https://github.com/${RELEASE.repo}/releases/tag/v${v}`
+// The installers people get after signing in: whatever GitHub's newest published release holds.
+// Publishing a release is all it takes; nothing changes here.
+const REPO = 'nate1029/ImpulseV2'
+export const RELEASES = `https://github.com/${REPO}/releases`
 
 export type System = 'mac' | 'windows' | 'linux'
 export interface Download { label: string; detail: string; href: string }
-export const DOWNLOADS: Record<System, { name: string; how: string; files: Download[] }> = {
-  mac: {
-    name: 'macOS',
-    how: 'Open the file and drag Impulse to Applications. The first time, allow it in System Settings, Privacy & Security, Open Anyway.',
-    files: [
-      { label: 'Apple silicon', detail: 'M1 and newer, .dmg', href: file(`Impulse-IDE-${v}-arm64.dmg`) },
-      { label: 'Intel', detail: '.dmg', href: file(`Impulse-IDE-${v}-x64.dmg`) },
-    ],
-  },
-  windows: {
-    name: 'Windows',
-    how: 'Run the installer. If Windows warns you, choose More info, then Run anyway: the beta is not signed yet.',
-    files: [{ label: '64-bit', detail: 'Installer, .exe', href: file(`Impulse-IDE-Setup-${v}.exe`) }],
-  },
-  linux: {
-    name: 'Linux',
-    how: 'On Ubuntu and Debian take the .deb. Anywhere else, make the AppImage executable and open it.',
-    files: [
-      { label: 'Ubuntu, Debian', detail: '64-bit, .deb', href: file(`impulse-ide_${v}_amd64.deb`) },
-      { label: 'AppImage', detail: '64-bit', href: file(`Impulse-IDE-${v}-x86_64.AppImage`) },
-    ],
-  },
+export interface Release { version: string; notes: string; files: Record<System, Download[]> }
+
+/** Which installer is which, by the names electron-builder gives them (package.json). */
+const KINDS: { system: System; name: RegExp; label: string; detail: string }[] = [
+  { system: 'mac', name: /-arm64\.dmg$/, label: 'Apple silicon', detail: 'M1 and newer, .dmg' },
+  { system: 'mac', name: /-x64\.dmg$/, label: 'Intel', detail: '.dmg' },
+  { system: 'windows', name: /-Setup-.*\.exe$/, label: '64-bit', detail: 'Installer, .exe' },
+  { system: 'linux', name: /_amd64\.deb$/, label: 'Ubuntu, Debian', detail: '64-bit, .deb' },
+  { system: 'linux', name: /-x86_64\.AppImage$/, label: 'AppImage', detail: '64-bit' },
+]
+
+export const SYSTEMS: Record<System, { name: string; how: string }> = {
+  mac: { name: 'macOS', how: 'Open the file and drag Impulse to Applications. The first time, allow it in System Settings, Privacy & Security, Open Anyway.' },
+  windows: { name: 'Windows', how: 'Run the installer. If Windows warns you, choose More info, then Run anyway: the beta is not signed yet.' },
+  linux: { name: 'Linux', how: 'On Ubuntu and Debian take the .deb. Anywhere else, make the AppImage executable and open it.' },
+}
+
+/** The newest release with installers, or null when there is none yet. */
+export async function newestRelease(): Promise<Release | null> {
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { signal: AbortSignal.timeout(15_000) })
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
+  const releases: { draft: boolean; tag_name: string; html_url: string; assets: { name: string; browser_download_url: string }[] }[] = await res.json()
+  for (const r of releases) {
+    const files: Release['files'] = { mac: [], windows: [], linux: [] }
+    for (const { system, name, label, detail } of KINDS) {
+      const asset = r.assets.find(a => name.test(a.name))
+      if (asset) files[system].push({ label, detail, href: asset.browser_download_url })
+    }
+    if (!r.draft && Object.values(files).some(f => f.length)) return { version: r.tag_name.replace(/^v/, ''), notes: r.html_url, files }
+  }
+  return null
 }
 
 /** The visitor's system, as far as the browser says. Phones count as none of them. */
