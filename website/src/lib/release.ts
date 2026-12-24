@@ -19,7 +19,7 @@ const KINDS: { system: System; name: RegExp; label: string; detail: string }[] =
 export const SYSTEMS: Record<System, { name: string; how: string }> = {
   mac: { name: 'macOS', how: 'Open the file and drag Impulse to Applications. The first time, allow it in System Settings, Privacy & Security, Open Anyway.' },
   windows: { name: 'Windows', how: 'Run the installer. If Windows warns you, choose More info, then Run anyway: the beta is not signed yet.' },
-  linux: { name: 'Linux', how: 'On Ubuntu and Debian take the .deb. Anywhere else, make the AppImage executable and open it.' },
+  linux: { name: 'Linux', how: 'On Ubuntu and Debian take the .deb. Anywhere else, make the AppImage executable and open it; ESP32 simulation then needs the packages pixman, libgcrypt, SDL2 and libslirp.' },
 }
 
 /** The newest release with installers, or null when there is none yet. */

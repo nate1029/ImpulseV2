@@ -74,7 +74,7 @@ try {
     return result?.result?.value;
   };
   explain = () => evaluate(`Promise.all([window.electronAPI.arduino.listBoards(), window.electronAPI.toolchain.status()]).then(([boards, tools]) => JSON.stringify({
-    shown: window.state.boards.length, installed: boards.data?.length, esp32: boards.data?.filter(b => b.fqbn.startsWith('esp32:')).length, tools: tools.data, sim: window.simManager.notice.textContent }))`);
+    shown: window.state.boards.length, installed: boards.data?.length, esp32: boards.data?.filter(b => b.fqbn.startsWith('esp32:')).length, tools: tools.data, sim: window.simManager.notice.textContent, serial: document.getElementById('simSerialOut')?.textContent.slice(-1500) }))`);
   shot = async (name) => {
     const { result } = await send('Page.captureScreenshot', { format: 'png' });
     if (result?.data) fs.writeFileSync(path.join(shots, `${process.platform}-${name}.png`), Buffer.from(result.data, 'base64'));
