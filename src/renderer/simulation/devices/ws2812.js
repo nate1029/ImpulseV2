@@ -50,13 +50,3 @@ export class WS2812Decoder {
   }
 }
 
-/** Split a GRB byte stream into { r, g, b } (0..255) pixels. */
-export function grbPixels(bytes, count) {
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const o = i * 3;
-    if (o + 2 >= bytes.length) break;
-    out.push({ g: bytes[o], r: bytes[o + 1], b: bytes[o + 2] });
-  }
-  return out;
-}

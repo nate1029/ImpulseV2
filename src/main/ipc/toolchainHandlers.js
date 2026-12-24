@@ -35,21 +35,14 @@ function register(ipcMain, ctx) {
     }
   }));
 
-  let installing = null;
   ipcMain.handle('toolchain:install-core', withDebugLog('toolchain:install-core', async (event, key) => {
-    if (installing) return installing; // one install at a time
-    installing = (async () => {
-      try {
-        const data = await toolchain.installExtraCore(String(key));
-        arduinoService.toolchainChanged();
-        return { success: true, data };
-      } catch (error) {
-        return { success: false, error: error?.message ?? 'Install failed' };
-      } finally {
-        installing = null;
-      }
-    })();
-    return installing;
+    try {
+      const data = await toolchain.installExtraCore(String(key));
+      arduinoService.toolchainChanged();
+      return { success: true, data };
+    } catch (error) {
+      return { success: false, error: error?.message ?? 'Install failed' };
+    }
   }));
 
   ipcMain.handle('toolchain:setup', withDebugLog('toolchain:setup', async () => {

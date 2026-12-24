@@ -35,6 +35,12 @@ function quietControls(el) {
   else requestAnimationFrame(apply);
 }
 
+/** Two frames on. A covered or minimised window draws none, so a timer ends the wait there. */
+export const drawn = () => new Promise((resolve) => {
+  requestAnimationFrame(() => requestAnimationFrame(resolve));
+  setTimeout(resolve, 250);
+});
+
 export class CircuitCanvas {
   /**
    * @param {HTMLElement} rootEl
@@ -455,10 +461,6 @@ export class CircuitCanvas {
     for (const w of this.wires) if (w.from.partId === part.id || w.to.partId === part.id) this._routeWire(w);
   }
 
-  updateWires() {
-    this.wires.forEach(w => this._routeWire(w));
-  }
-
   _startWire(partId, pin) {
     const part = this.getPart(partId);
     const pos = part && this.pinPosition(part, pin);
@@ -493,10 +495,6 @@ export class CircuitCanvas {
     this.root.classList.remove('wiring');
   }
 
-  get isWiring() {
-    return !!this._wiring;
-  }
-
   // ── Selection ────────────────────────────────────────────────────────────
 
   select(items, additive = false) {
@@ -524,10 +522,6 @@ export class CircuitCanvas {
 
   get selectedParts() {
     return [...this.selection].filter(s => s.el);
-  }
-
-  get selectedWires() {
-    return [...this.selection].filter(s => s.groupEl);
   }
 
   deleteSelected() {
@@ -629,15 +623,19 @@ export class CircuitCanvas {
     const top = rect.top + this._panY + b.y * this._scale;
     const bottom = top + b.h * this._scale;
     if (!cover || right <= cover.left || left >= cover.right || bottom <= cover.top || top >= cover.bottom) return;
-    // Slide left until the part clears the panel, but never push its left edge off the canvas.
+    // Slide left or up, whichever is shorter, until the part clears the panel,
+    // but never push its left or top edge off the canvas.
     const dx = Math.max(cover.left - 16 - right, rect.left + 16 - left);
-    if (dx >= 0) return;
-    const from = this._panX;
+    const dy = Math.max(cover.top - 16 - bottom, rect.top + 16 - top);
+    const up = dy < 0 && (dx >= 0 || dy > dx);
+    if (!up && dx >= 0) return;
+    const pan = up ? '_panY' : '_panX';
+    const from = this[pan];
     const t0 = performance.now();
     cancelAnimationFrame(this._revealFrame);
     const step = (now) => {
       const k = Math.min(1, (now - t0) / 200);
-      this._panX = from + dx * (1 - (1 - k) ** 3);
+      this[pan] = from + (up ? dy : dx) * (1 - (1 - k) ** 3);
       this._applyTransform();
       if (k < 1) this._revealFrame = requestAnimationFrame(step);
     };
@@ -913,29 +911,25 @@ export class CircuitCanvas {
    * @param {{ parts: {id,type,x,y,rotate,attrs}[], wires: {from,to,color,points?,hints?}[] }} model
    * @param {(hints, a, b) => {x,y}[]} [toPoints] converts routing hints once pin positions are known
    */
-  load(model, toPoints = null) {
+  async load(model, toPoints = null) {
     this.clear({ silent: true });
     for (const p of model.parts) this.addPart(p.type, p.x, p.y, p.attrs || {}, p.id, p.rotate || 0);
-    return new Promise((resolve) => {
-      // Lit elements render on the next frame; pins and sizes need that.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        for (const w of model.wires) {
-          let points = w.points || [];
-          if (!points.length && w.hints?.length && toPoints) {
-            const fp = this.getPart(w.from.partId);
-            const tp = this.getPart(w.to.partId);
-            const a = fp && this.pinPosition(fp, w.from.pin);
-            const b = tp && this.pinPosition(tp, w.to.pin);
-            if (a && b) points = toPoints(w.hints, a, b);
-          }
-          this.addWire(w.from, w.to, w.color || null, w.id || null, points, { silent: true });
-        }
-        this.parts.forEach(p => this._renderPins(p));
-        this.computeOverlaps();
-        this._emit('load');
-        resolve();
-      }));
-    });
+    // Lit elements render on the next frame; pins and sizes need that.
+    await drawn();
+    for (const w of model.wires) {
+      let points = w.points || [];
+      if (!points.length && w.hints?.length && toPoints) {
+        const fp = this.getPart(w.from.partId);
+        const tp = this.getPart(w.to.partId);
+        const a = fp && this.pinPosition(fp, w.from.pin);
+        const b = tp && this.pinPosition(tp, w.to.pin);
+        if (a && b) points = toPoints(w.hints, a, b);
+      }
+      this.addWire(w.from, w.to, w.color || null, w.id || null, points, { silent: true });
+    }
+    this.parts.forEach(p => this._renderPins(p));
+    this.computeOverlaps();
+    this._emit('load');
   }
 
   clear({ silent = false } = {}) {

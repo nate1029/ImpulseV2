@@ -361,10 +361,6 @@ export function boardByTag(tag) {
   return Object.values(BOARDS).find(b => b.tag === tag) || null;
 }
 
-export function isBoardTag(tag) {
-  return !!boardByTag(tag);
-}
-
 // Arduino-Pico 6.3 boards built on the RP2350 (Cortex-M33), which isn't
 // emulated, whose ids don't all say so. The Pico W is left out too: its LED
 // is on the Wi-Fi chip. An unknown RP2350 board is refused at load time

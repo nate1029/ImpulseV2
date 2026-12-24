@@ -16,7 +16,7 @@ describe('P0.1: updater handlers register exactly once', () => {
   // Before the fix, the try path registered three handlers; a failure after
   // partial registration left the catch path registering three more, crashing
   // Electron with "Attempted to register a second handler for 'updater:…'".
-  for (const channel of ['updater:check', 'updater:download', 'updater:install']) {
+  for (const channel of ['updater:download', 'updater:install']) {
     it(`'${channel}' is registered exactly once`, () => {
       const re = new RegExp(`ipcMain\\.handle\\(['"\`]${channel}['"\`]`, 'g');
       expect(countMatches(updaterJs, re)).toBe(1);

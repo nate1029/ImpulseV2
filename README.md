@@ -32,12 +32,15 @@ An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the boar
   The same tests run in CI with `impulse-test`, a single-file command-line runner that compiles, simulates with the sketch's circuit and writes JUnit/JSON reports: see [docs/TESTING.md](docs/TESTING.md).
 
 - **PlatformIO projects**: a folder with `platformio.ini` builds with PlatformIO Core (`pio`), its default environment.
-- **Pin-aware editor**: hover a pin to see what it's wired to. The gutter flags `digitalWrite` without `pinMode(OUTPUT)`, `analogWrite` on pins without PWM, pins 0/1 used alongside `Serial`, and (when a circuit exists) unwired pins or code that drives an input part.
-- **AI agent**: Impulse AI, through your account, reads and edits the sketch, compiles, uses the serial monitor and knows the selected board's real pins and limits. Which model answers is decided on the server per kind of work, cheapest first, climbing when a turn fails. Every AI code change is run in the simulator automatically and gets a pass/fail card with a "Fix it" button. Uploading to a real board always asks for your approval.
+- **AI agent**: Impulse AI, through your account, reads and edits the sketch, compiles, uses the serial monitor and knows the selected board's real pins and limits. Which model answers is decided on the server per kind of work, cheapest first, climbing when a turn fails. Every AI code change is run in the simulator automatically, and Impulse fixes what fails before it answers. Uploading to a real board always asks for your approval.
 - **Board detection**: the board you plug in is selected for upload with its port, and the simulator follows it.
 
 
 ## Requirements
+
+The Windows installer needs nothing else: it brings arduino-cli and the ESP32 emulator, and the first start installs the boards (needs the internet once: about 2 GB to download, at least 7 GB on the disk).
+
+To run from source:
 
 - Node.js 22+
 - [`arduino-cli`](https://arduino.github.io/arduino-cli/) with the AVR core: `arduino-cli core install arduino:avr`

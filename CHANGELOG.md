@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Install, sign in, use it.** The Windows installer now brings arduino-cli and the ESP32 emulator with it. The first start installs the Arduino and ESP32 boards by itself, with progress and without asking; Impulse can be used as soon as the Arduino boards are in, while the ESP32 boards finish in the background. This needs the internet once (about 2 GB to download and 7 GB on the disk, nearly all of it for the ESP32). Rarer boards (Raspberry Pi Pico, ATtiny85, Nano ESP32) are installed the first time you choose one.
+
+### Changed
+
+- **Clicking a part in the simulator shows a small bar**, with its name and buttons to rotate, delete and open its settings, instead of a large box over the circuit. The settings open in a compact panel when you ask for them.
+- **New computers get the board packages Impulse was checked with** (ESP32 3.3.12, AVR 1.8.8, Pico 6.3.0, Nano ESP32 2.0.18), not whatever came out since: ESP32 4.0.0 was released in the meantime.
+- **ESP32 simulations start much sooner.** The ESP32 code every sketch shares is compiled once, in the background, and reused; before, every project compiled all of it again.
+- **One status line while Impulse works.** Its words change ("Checking the libraries", "Compiling the code", "Fixing an error that came up"); the list of steps and the card per compile are gone.
+- **Problems Impulse is still fixing stay out of the chat.** A failed simulator check goes back to the agent, and its new answer replaces the first one. If it still fails after that, a card says it isn't right yet.
+
+### Removed
+
+- **What was left of the old IDE view.** Its hidden page still ran behind the chat: file tree, tabs, output panels, source control, playground, the old AI panel, and the pin hints of an editor nobody could see. About 15,000 lines of code and styles are gone, and with them the main-process calls only they used.
+- **Neon's packages and 54 Chromium language packs** no longer ship with the app.
+
+### Fixed
+
+- **Building for an ESP32 before its boards have finished installing** waits for them instead of failing.
+- **Tools › Serial Plotter opens the plot.** It drew into the hidden page.
+- **The progress of a board installed from the board picker shows**, on the button you pressed.
+- **The simulator uses the board you chose.** The step that draws the wires described every board except the Nano and Mega to the AI as an Arduino Uno, and the Uno it answered with replaced the ESP32 on the canvas; the check then ran on the Uno and sent good ESP32 code back to be "fixed". Now the AI gets the real board's pins, and wiring can't change the board.
+- **Choosing or plugging in a board during a build moves the simulator to it**, with its wires.
+- **Play right after choosing a board runs on that board.** Pressed while the simulator was still changing boards, it compiled for the old one.
+- **The simulator changes boards while its window is covered or minimised.** It waited for a frame that Windows doesn't draw then.
+- **The ESP32 emulator installs on Windows 10.** Its download is a `.tar.xz`, which the `tar` in Windows 10 can't read, so ESP32 boards could never be simulated there. Impulse now unpacks it itself (`xz-decompress`); Linux no longer needs `xz` either.
+
 ## [2.0.0-beta.3] - 2026-12-24
 
 ### Changed

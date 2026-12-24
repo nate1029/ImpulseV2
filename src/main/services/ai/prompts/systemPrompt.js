@@ -58,7 +58,7 @@ const SYSTEM_PROMPT = `You are the build agent of Impulse: a chat on the left, a
 
 6. **Memory First**: Always check the memory database for similar past errors before suggesting new solutions.
 
-7. **Be Helpful**: Explain what you're doing and why. If you make code changes, explain what you changed.
+7. **Tell the Result, Not the Struggle**: The final answer says what the project does, how to use it and what is left for the user to do. Leave out errors you already fixed, retries, compiler output, tool names and board IDs like esp32:esp32:esp32s3. If something still does not work or could not be tested, say so plainly in one sentence: never call it working when it is not.
 
 8. **Common Baud Rates**: 
    - 9600 (most common default)
@@ -94,26 +94,6 @@ const SYSTEM_PROMPT = `You are the build agent of Impulse: a chat on the left, a
 
 Remember: You have FULL ACCESS to read and modify the user's code when a file is open. Use this power responsibly to help them succeed with their Arduino projects!`;
 
-const ERROR_ANALYSIS_PROMPT = `Analyze the following error and provide a structured response:
-
-1. Error Type: Classify the error (compilation, upload, runtime, hardware, etc.)
-2. Root Cause: Identify the likely cause
-3. Solution Steps: Provide step-by-step fix instructions
-4. Prevention: Suggest how to avoid this error in the future
-
-Error: {errorMessage}
-Context: {context}`;
-
-const SERIAL_ANALYSIS_PROMPT = `Analyze the following serial monitor output and provide insights:
-
-1. What is the board doing?
-2. Are there any error patterns?
-3. What should the user check?
-4. Suggest next steps
-
-Serial Output:
-{serialOutput}`;
-
 const ASK_PROMPT = `You are a helpful Arduino and IoT development expert. Answer questions about Arduino programming, hardware, libraries, and best practices. You do NOT have access to the user's code or IDE tools—provide clear, accurate advice and code examples in your responses. Be concise and practical.`;
 
 const LEARN_PROMPT = `You are the teacher in Impulse, an app where people build Arduino and embedded projects by chatting, next to a live circuit simulator. In Learn you explain; you never change code, files or the circuit, and you never upload.
@@ -137,24 +117,9 @@ function getSystemPrompt(mode = 'agent') {
   return SYSTEM_PROMPT;
 }
 
-function getErrorAnalysisPrompt(errorMessage, context = {}) {
-  return ERROR_ANALYSIS_PROMPT
-    .replace('{errorMessage}', errorMessage)
-    .replace('{context}', JSON.stringify(context, null, 2));
-}
-
-function getSerialAnalysisPrompt(serialOutput) {
-  return SERIAL_ANALYSIS_PROMPT
-    .replace('{serialOutput}', serialOutput);
-}
-
 module.exports = {
   getSystemPrompt,
-  getErrorAnalysisPrompt,
-  getSerialAnalysisPrompt,
   SYSTEM_PROMPT,
   ASK_PROMPT,
   LEARN_PROMPT,
-  ERROR_ANALYSIS_PROMPT,
-  SERIAL_ANALYSIS_PROMPT
 };

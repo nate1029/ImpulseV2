@@ -1,6 +1,8 @@
-// Inspector: details and controls for the selected part or wire.
+// Inspector: what can be done with the selected part or wire.
 //
-// Shows what the part is, its live state while the simulation runs, sliders
+// A selection shows one small bar (name, live state, rotate, duplicate,
+// delete), so the circuit stays in view. Its Settings button opens a compact
+// panel in the corner: what the part is, its live state while the simulation runs, sliders
 // and toggles for sensor values, editable properties, where each pin is
 // connected, the libraries it needs (with one-click install) and actions.
 
@@ -34,13 +36,25 @@ export class Inspector {
     this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
     this.target = null;
+    /** The settings panel is open instead of the bar. */
+    this.open = false;
     this._statusEl = null;
   }
 
   show(selection) {
     const items = [...selection];
-    this.target = items.length === 1 ? items[0] : items.length ? items : null;
+    const target = items.length === 1 ? items[0] : items.length ? items : null;
+    if (target !== this.target) this.open = false;
+    this.target = target;
     this.render();
+  }
+
+  /** Switch between the bar and the settings panel; focus follows. */
+  setOpen(open) {
+    this.open = open;
+    this.render();
+    this.el.querySelector(open ? '.sim-insp-head .sim-icon-btn' : '.sim-insp-open')?.focus();
+    this.opts.onToggle?.();
   }
 
   render() {
@@ -49,9 +63,11 @@ export class Inspector {
     this._statusEl = null;
     if (!t) { this.el.hidden = true; return; }
     this.el.hidden = false;
+    this.el.classList.toggle('open', this.open);
     if (Array.isArray(t)) this._renderMany(t);
-    else if (t.el) this._renderPart(t);
-    else this._renderWire(t);
+    else if (!t.el) this._renderWire(t);
+    else if (this.open) this._renderPart(t);
+    else this._renderPartBar(t);
   }
 
   /** Refresh the live readout (called a few times per second while running). */
@@ -64,23 +80,47 @@ export class Inspector {
     if (s) this._statusEl.querySelector('.sim-insp-status-text').textContent = s;
   }
 
-  _header(title, sub, onClose = true) {
-    const close = h('button', { type: 'button', class: 'sim-icon-btn', 'aria-label': 'Close inspector', title: 'Close (Esc)' }, icon('close', 14));
-    close.addEventListener('click', () => this.opts.canvas.select([]));
-    return h('header', { class: 'sim-insp-head' },
-      h('div', { class: 'sim-insp-titles' }, h('div', { class: 'sim-insp-title' }, title), sub ? h('div', { class: 'sim-insp-sub' }, sub) : null),
-      onClose ? close : null);
+  /** The live readout: hidden until the simulation runs and the part has one. */
+  _status() {
+    this._statusEl = h('div', { class: 'sim-insp-status', hidden: true }, h('span', { class: 'sim-live-dot' }), h('span', { class: 'sim-insp-status-text' }));
+    return this._statusEl;
+  }
+
+  _actions(names) {
+    const all = {
+      rotate: ['Rotate 90° (R, or Shift+R the other way)', 'rotate'],
+      duplicate: [`Duplicate (${mod}D)`, 'duplicate'],
+      delete: ['Delete (⌫)', 'trash'],
+    };
+    return names.map((name) => {
+      const [hint, ic] = all[name];
+      const b = h('button', { type: 'button', class: `sim-icon-btn${name === 'delete' ? ' danger' : ''}`, 'aria-label': hint, title: hint }, icon(ic, 15));
+      b.addEventListener('click', () => this.opts.onAction(name));
+      return b;
+    });
+  }
+
+  _renderPartBar(part) {
+    const def = partDef(part.type);
+    const settings = h('button', { type: 'button', class: 'sim-btn small sim-insp-open' }, def.controls?.length || def.props?.length ? 'Settings' : 'Details');
+    settings.addEventListener('click', () => this.setOpen(true));
+    this.el.append(
+      h('div', { class: 'sim-insp-name', title: `${def.label} · ${part.id}` }, def.label),
+      this._status(),
+      ...this._actions(def.board ? ['rotate', 'delete'] : ['rotate', 'duplicate', 'delete']),
+      settings);
+    this.tick();
   }
 
   _renderPart(part) {
     const def = partDef(part.type);
     const el = this.el;
-    el.append(this._header(def.label, h('span', {}, h('span', { class: 'sim-insp-id' }, part.id), ` · ${def.category}`)));
-
-    const status = h('div', { class: 'sim-insp-status', hidden: true }, h('span', { class: 'sim-live-dot' }), h('span', { class: 'sim-insp-status-text' }));
-    this._statusEl = status;
-    el.append(status);
-    el.append(h('p', { class: 'sim-insp-desc' }, def.description));
+    const close = h('button', { type: 'button', class: 'sim-icon-btn', 'aria-label': 'Close settings', title: 'Close settings' }, icon('close', 14));
+    close.addEventListener('click', () => this.setOpen(false));
+    el.append(h('header', { class: 'sim-insp-head' },
+      h('div', { class: 'sim-insp-titles' }, h('div', { class: 'sim-insp-title' }, def.label), h('div', { class: 'sim-insp-sub' }, h('span', { class: 'sim-insp-id' }, part.id), ` · ${def.category}`)),
+      ...this._actions(def.board ? ['rotate'] : ['rotate', 'duplicate']), close));
+    el.append(this._status());
 
     const body = h('div', { class: 'sim-insp-body' });
     el.append(body);
@@ -94,9 +134,10 @@ export class Inspector {
       for (const c of def.props) body.append(this._control(part, c, false));
     }
 
+    // What the part is and its pins: there when wanted, out of the way of the settings.
+    const about = h('details', { class: 'sim-insp-about', open: !def.controls?.length && !def.props?.length }, h('summary', {}, 'About and pins'), h('p', { class: 'sim-insp-desc' }, def.description));
     const pinNames = (part.el.pinInfo || []).map(p => p.name);
     if (pinNames.length && !def.board && def.category !== 'Breadboards') {
-      body.append(h('div', { class: 'sim-insp-section' }, 'Pins'));
       const table = h('div', { class: 'sim-insp-pins' });
       for (const pin of pinNames) {
         const conns = this.opts.connectionsOf(part, pin);
@@ -105,7 +146,7 @@ export class Inspector {
           h('span', { class: 'sim-insp-pin-doc' }, def.pins?.[pin] || ''),
           h('span', { class: 'sim-insp-pin-conn', title: conns.join(', ') }, conns.length ? conns.join(', ') : 'not connected')));
       }
-      body.append(table);
+      about.append(table);
     }
 
     if (def.libraries?.length) {
@@ -115,14 +156,7 @@ export class Inspector {
       this._renderLibraries(def.libraries, libs);
     }
 
-    const actions = h('footer', { class: 'sim-insp-actions' });
-    const btn = (name, label, iconName, hint) => {
-      const b = h('button', { type: 'button', class: `sim-btn ghost${name === 'delete' ? ' danger' : ''}`, title: hint }, icon(iconName, 14), label);
-      b.addEventListener('click', () => this.opts.onAction(name));
-      return b;
-    };
-    actions.append(btn('rotate', 'Rotate', 'rotate', 'Rotate 90° (R)'), btn('duplicate', 'Duplicate', 'duplicate', `Duplicate (${mod}D)`), btn('delete', 'Delete', 'trash', 'Delete (⌫)'));
-    el.append(actions);
+    body.append(about);
     this.tick();
   }
 
@@ -212,10 +246,6 @@ export class Inspector {
   }
 
   _renderWire(wire) {
-    const el = this.el;
-    el.append(this._header('Wire', `${wire.from.partId}:${wire.from.pin} → ${wire.to.partId}:${wire.to.pin}`));
-    const body = h('div', { class: 'sim-insp-body' });
-    body.append(h('div', { class: 'sim-insp-section' }, 'Color'));
     const swatches = h('div', { class: 'sim-swatches' });
     for (const c of WIRE_COLORS) {
       const s = h('button', { type: 'button', class: `sim-swatch${wire.color === c ? ' active' : ''}`, title: c, 'aria-label': `${c} wire`, style: { background: cssColor(c) } });
@@ -225,28 +255,15 @@ export class Inspector {
       });
       swatches.append(s);
     }
-    body.append(swatches);
-    body.append(h('p', { class: 'sim-insp-tip' }, 'Tip: while drawing a wire, click empty canvas to add bends. Double-click a wire to delete it.'));
-    el.append(body);
-    const actions = h('footer', { class: 'sim-insp-actions' });
-    const del = h('button', { type: 'button', class: 'sim-btn ghost danger' }, icon('trash', 14), 'Delete wire');
-    del.addEventListener('click', () => this.opts.onAction('delete'));
-    actions.append(del);
-    el.append(actions);
+    const ends = `${wire.from.partId}:${wire.from.pin} to ${wire.to.partId}:${wire.to.pin}`;
+    this.el.append(h('div', { class: 'sim-insp-name', title: ends }, ends), swatches, ...this._actions(['delete']));
   }
 
   _renderMany(items) {
     const parts = items.filter(i => i.el).length;
     const wires = items.length - parts;
     const bits = [parts ? `${parts} part${parts === 1 ? '' : 's'}` : null, wires ? `${wires} wire${wires === 1 ? '' : 's'}` : null].filter(Boolean);
-    this.el.append(this._header(`${bits.join(' and ')} selected`, 'Drag any of them to move the group'));
-    const actions = h('footer', { class: 'sim-insp-actions' });
-    for (const [name, label, ic] of [['rotate', 'Rotate', 'rotate'], ['duplicate', 'Duplicate', 'duplicate'], ['delete', 'Delete', 'trash']]) {
-      const b = h('button', { type: 'button', class: `sim-btn ghost${name === 'delete' ? ' danger' : ''}` }, icon(ic, 14), label);
-      b.addEventListener('click', () => this.opts.onAction(name));
-      actions.append(b);
-    }
-    this.el.append(actions);
+    this.el.append(h('div', { class: 'sim-insp-name' }, `${bits.join(' and ')} selected`), ...this._actions(parts ? ['rotate', 'duplicate', 'delete'] : ['delete']));
   }
 }
 

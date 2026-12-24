@@ -178,11 +178,6 @@ class ToolExecutor {
           result = await this.executeGetCurrentState();
           break;
 
-        // Playground Operations
-        case 'update_playground':
-          result = await this.executeUpdatePlayground(toolCall.arguments);
-          break;
-
         default:
           return {
             success: false,
@@ -758,7 +753,7 @@ class ToolExecutor {
     if (!this.boardKnowledge) return { success: false, error: 'Board search needs arduino-cli.' };
     try {
       const boards = await this.boardKnowledge.search(String(args.query || '').trim());
-      return { success: true, boards, note: boards.some((b) => !b.installed) ? 'Boards with installed: false need their core installed (Boards Manager) before they can be compiled for.' : undefined };
+      return { success: true, boards, note: boards.some((b) => !b.installed) ? 'Boards with installed: false need their core first: Impulse installs it when the person picks the board in the board menu.' : undefined };
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -1053,22 +1048,6 @@ class ToolExecutor {
     }
 
     return state;
-  }
-
-  // Playground Operations
-  async executeUpdatePlayground(args) {
-    const { content, append = true } = args;
-
-    if (!content || typeof content !== 'string') {
-      return { success: false, error: 'Content is required and must be a string' };
-    }
-
-    if (this.uiCallbacks && this.uiCallbacks.setPlayground) {
-      await this.uiCallbacks.setPlayground(content, append);
-      return { success: true, message: 'Playground updated' };
-    }
-
-    return { success: false, error: 'Unable to update playground - UI callback not available' };
   }
 
 }

@@ -41,7 +41,7 @@ const runtime = [
   {
     name: 'arduino-cli', version: '1.5.1', license: 'GPL-3.0',
     homepage: 'https://github.com/arduino/arduino-cli',
-    note: 'Not bundled. When no arduino-cli is installed, Impulse downloads the official release into its data folder on request and runs it as a separate program; its LICENSE.txt is kept next to it. Board cores and libraries it installs carry their own licenses.',
+    note: 'Run as a separate program, unmodified. On Windows the official release ships with the app (resources/arduino-cli); elsewhere, when none is installed, Impulse downloads it into its data folder. Its LICENSE.txt is kept next to it. Source code: https://github.com/arduino/arduino-cli/archive/refs/tags/v1.5.1.tar.gz. Board cores and libraries it installs carry their own licenses.',
   },
   {
     name: 'Arduino-Pico core (rp2040:rp2040)', version: 'latest', license: 'LGPL-2.1',
@@ -56,12 +56,12 @@ const runtime = [
   {
     name: 'ESP32 cores (esp32:esp32, arduino:esp32)', version: 'installed', license: 'LGPL-2.1 and others',
     homepage: 'https://github.com/espressif/arduino-esp32',
-    note: 'Not bundled. Installed through arduino-cli when you simulate an ESP32 board without its core and agree to the download. Impulse compiles a small simulator bridge (src/main/services/esp32sim/impulse_sim.cpp) into sketches it simulates, never into uploads.',
+    note: 'Not bundled. The esp32:esp32 core is installed through arduino-cli during the first start; arduino:esp32 when you simulate a Nano ESP32 and agree to the download. Impulse compiles a small simulator bridge (src/main/services/esp32sim/impulse_sim.cpp) into sketches it simulates, never into uploads.',
   },
   {
     name: 'Espressif QEMU', version: 'esp-develop-9.2.2-20260417', license: 'GPL-2.0-or-later',
     homepage: 'https://github.com/espressif/qemu',
-    note: 'The ESP32 emulator, run as a separate program. On Windows and Linux it is downloaded from Espressif\'s release the first time you simulate an ESP32 board (you are asked first) and checked against its published SHA-256. On macOS it ships with the app (Contents/Resources/qemu) together with the libraries listed next. Source code: https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-esp_develop_9.2.2_20260417-src.tar.xz. The ESP32 ROM images in its share/qemu folder are Espressif\'s.',
+    note: 'The ESP32 emulator, run as a separate program. On Windows it ships with the app (resources/qemu), unmodified. On Linux it is downloaded from Espressif\'s release the first time you simulate an ESP32 board and checked against its published SHA-256. On macOS it ships with the app (Contents/Resources/qemu) together with the libraries listed next. Source code: https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/qemu-esp_develop_9.2.2_20260417-src.tar.xz. The ESP32 ROM images in its share/qemu folder are Espressif\'s.',
   },
   {
     name: 'pixman', version: '0.46.4', license: 'MIT',
@@ -111,6 +111,12 @@ const lines = [
   '## Downloaded or provided at runtime',
   '',
   ...runtime.flatMap(r => [`### ${r.name} ${r.version} (${r.license})`, '', r.homepage, '', r.note, '']),
+  '### The GNU General Public License, version 2 (Espressif QEMU)',
+  '',
+  '```',
+  fs.readFileSync(path.join(root, 'scripts', 'GPL-2.0.txt'), 'utf8').replace(/\r\n/g, '\n').trim(),
+  '```',
+  '',
   '## Files included in the app',
   '',
   ...bundled.flatMap(b => [`### ${b.name} (${b.license})`, '', `${b.homepage} · \`${b.file}\``, '', '```', b.text, '```', '']),

@@ -25,6 +25,7 @@ const CLI_ASSETS = {
   'win32-x64': { file: 'Windows_64bit.zip', sha256: 'fabe42e0eb04d00e776a66178299ff95a46c623dbc260f997e58fd514853dd40' },
 };
 const AVR_CORE = 'arduino:avr';
+const AVR_VERSION = '1.8.8';
 
 /** The release asset for this machine, or null when there is no build for it. */
 function cliAsset(platform = process.platform, arch = process.arch) {
@@ -87,10 +88,15 @@ const PACKAGE_NAMES = {
  * Board cores the simulator can install on request (the AVR core is part of
  * first-run setup). Installed with --additional-urls, so arduino-cli's
  * configuration is left as it is.
+ *
+ * version: the release Impulse was checked with (knowledge/recipes.verified.json),
+ * so a new computer gets that one and not whatever came out since. Move it
+ * together with a new `npm run knowledge:recipes` run and a simulator check.
  */
 const EXTRA_CORES = {
   pico: {
     id: 'rp2040:rp2040',
+    version: '6.3.0',
     url: 'https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json',
     label: 'Raspberry Pi Pico boards (Arduino-Pico core)',
     size: 'about 450 MB',
@@ -105,13 +111,15 @@ const EXTRA_CORES = {
   },
   esp32: {
     id: 'esp32:esp32',
+    version: '3.3.12',
     url: 'https://espressif.github.io/arduino-esp32/package_esp32_index.json',
     label: 'ESP32 boards (Espressif core)',
-    size: 'about 650 MB',
+    size: 'about 2 GB',
     fqbn: /^esp32:esp32:/,
   },
   nanoesp32: {
     id: 'arduino:esp32',
+    version: '2.0.18-arduino.5',
     url: null, // in Arduino's own board index
     label: 'Arduino Nano ESP32 (Arduino ESP32 core)',
     size: 'about 450 MB',
@@ -236,12 +244,15 @@ function coreProgress(text) {
 
 class Toolchain extends EventEmitter {
   /**
-   * @param {{ managedDir: string, ignoreSystem?: boolean }} opts
+   * @param {{ managedDir: string, bundledDir?: string|null, ignoreSystem?: boolean }} opts
+   *   bundledDir: the arduino-cli that ships with the app (Windows); used before any other;
    *   managedDir: where Impulse keeps its own arduino-cli;
    *   ignoreSystem: only consider the managed copy (tests of first-run setup).
    */
-  constructor({ managedDir, ignoreSystem = false }) {
+  constructor({ managedDir, bundledDir = null, ignoreSystem = false }) {
     super();
+    this.bundledDir = bundledDir;
+    this._cores = Promise.resolve();
     this.managedDir = managedDir;
     this.ignoreSystem = ignoreSystem;
   }
@@ -249,6 +260,7 @@ class Toolchain extends EventEmitter {
   /** The arduino-cli to use: { path, source } or null. */
   findCli() {
     const candidates = cliCandidates({ managedDir: this.managedDir }).filter(c => !this.ignoreSystem || c.source === 'impulse');
+    if (this.bundledDir) candidates.unshift({ path: path.join(this.bundledDir, process.platform === 'win32' ? 'arduino-cli.exe' : 'arduino-cli'), source: 'impulse' });
     return candidates.find(c => { try { return fs.statSync(c.path).isFile(); } catch { return false; } }) || null;
   }
 
@@ -277,6 +289,9 @@ class Toolchain extends EventEmitter {
   }
 
   async hasCore(cli, coreId) {
+    // A new computer: `core list` would first download the whole board index, before setup can even show.
+    const data = (await this._run(cli, ['config', 'get', 'directories.data'], { timeout: 15000 })).stdout.trim();
+    if (path.isAbsolute(data) && !fs.existsSync(path.join(data, 'packages'))) return false;
     const res = await this._run(cli, ['core', 'list', '--format', 'json'], { timeout: 30000 });
     if (!res.success) return false;
     try {
@@ -297,24 +312,34 @@ class Toolchain extends EventEmitter {
   }
 
   /** Install an extra core (EXTRA_CORES key) with progress events ('core' step). */
-  async installExtraCore(key) {
+  installExtraCore(key) {
+    // One at a time: arduino-cli's installs share its download folder and index.
+    const run = this._cores.then(() => this._installExtraCore(key));
+    this._cores = run.catch(() => {});
+    return run;
+  }
+
+  async _installExtraCore(key) {
     const core = EXTRA_CORES[key];
     if (!core) throw new Error(`Unknown core "${key}"`);
     const cli = this.findCli();
     if (!cli) throw new Error('arduino-cli is not installed. Run Tools › Set Up Arduino Tools first.');
+    // Another request may have installed it while this one waited.
+    if (await this.hasCore(cli.path, core.id)) return this.extraCore(key);
+    const step = key === 'esp32' ? 'esp32' : 'core';
     const urls = core.url ? ['--additional-urls', core.url] : [];
-    this._progress('core', 'Updating the board list…', null);
+    this._progress(step, 'Updating the board list…', null);
     const index = await this._run(cli.path, ['core', 'update-index', ...urls]);
     if (!index.success) throw new Error(`Could not update the board list: ${(index.stderr || index.stdout).trim().split('\n').pop()}`);
-    this._progress('core', `Installing ${core.label}…`, 0);
-    const res = await this._run(cli.path, ['core', 'install', core.id, ...urls], {
+    this._progress(step, `Installing ${core.label}…`, 0);
+    const res = await this._run(cli.path, ['core', 'install', core.version ? `${core.id}@${core.version}` : core.id, ...urls], {
       onOutput: (text) => {
         const p = coreProgress(text);
-        if (p) this._progress('core', p.message, p.percent);
+        if (p) this._progress(step, p.message, p.percent);
       },
     });
     if (!res.success) throw new Error(`Could not install ${core.label}: ${(res.stderr || res.stdout).trim().split('\n').pop()}`);
-    this._progress('core', `${core.label} installed.`, 100);
+    this._progress(step, `${core.label} installed.`, 100);
     return this.extraCore(key);
   }
 
@@ -323,15 +348,18 @@ class Toolchain extends EventEmitter {
     const cli = this.findCli();
     let version = null;
     let avrCore = false;
+    let esp32Core = false;
     if (cli) {
       const v = await this._run(cli.path, ['version', '--format', 'json'], { timeout: 15000 });
       try { version = JSON.parse(v.stdout).VersionString || null; } catch { version = null; }
       avrCore = await this.hasAvrCore(cli.path);
+      esp32Core = await this.hasCore(cli.path, EXTRA_CORES.esp32.id);
     }
     const rosetta = this.rosettaStatus();
     return {
       cli: cli ? { path: cli.path, source: cli.source, version } : null,
       avrCore,
+      esp32Core,
       rosetta,
       supported: !!cliAsset(),
       ready: !!cli && avrCore && rosetta !== 'missing',
@@ -371,8 +399,8 @@ class Toolchain extends EventEmitter {
       throw new Error('The downloaded arduino-cli did not match its published checksum, so it was discarded. Try again later.');
     }
     this._progress('cli', 'Unpacking arduino-cli…', 100);
-    // tar handles .tar.gz everywhere and .zip on Windows 10+ (bsdtar).
-    const untar = spawnSync('tar', ['-xf', archive, '-C', this.managedDir], { windowsHide: true });
+    // Run in the folder: GNU tar takes the "C:" of a full path for a host name.
+    const untar = this._untar(asset.name);
     fs.rmSync(archive, { force: true });
     if (untar.status !== 0) throw new Error(`Could not unpack arduino-cli: ${String(untar.stderr || '').trim()}`);
     const exe = path.join(this.managedDir, process.platform === 'win32' ? 'arduino-cli.exe' : 'arduino-cli');
@@ -381,13 +409,20 @@ class Toolchain extends EventEmitter {
     return exe; // LICENSE.txt (GPL-3.0) stays next to it
   }
 
+  _untar(name) {
+    // Windows' own tar, which reads .zip; another one first on the PATH (Git's) doesn't.
+    const system = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const tar = process.platform === 'win32' && fs.existsSync(system) ? system : 'tar';
+    return spawnSync(tar, ['-xf', name], { cwd: this.managedDir, windowsHide: true });
+  }
+
   /** Install the Arduino AVR core (Uno, Nano, Mega…) with progress. */
   async installAvrCore(cli) {
     this._progress('core', 'Updating the board list…', null);
     const index = await this._run(cli, ['core', 'update-index']);
     if (!index.success) throw new Error(`Could not update the board list: ${(index.stderr || index.stdout).trim().split('\n').pop()}`);
     this._progress('core', 'Installing Arduino AVR boards (compiler and uploader)…', 0);
-    const res = await this._run(cli, ['core', 'install', AVR_CORE], {
+    const res = await this._run(cli, ['core', 'install', `${AVR_CORE}@${AVR_VERSION}`], {
       onOutput: (text) => {
         // Each package downloads with its own percentage, so name the package.
         const p = coreProgress(text);
@@ -427,4 +462,4 @@ class Toolchain extends EventEmitter {
   }
 }
 
-module.exports = { Toolchain, cliAsset, cliCandidates, progressPercent, coreProgress, CLI_VERSION, EXTRA_CORES, extraCoreFor };
+module.exports = { AVR_VERSION, Toolchain, cliAsset, cliCandidates, progressPercent, coreProgress, CLI_VERSION, EXTRA_CORES, extraCoreFor };

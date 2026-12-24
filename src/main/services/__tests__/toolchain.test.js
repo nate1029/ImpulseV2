@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Toolchain, cliAsset, cliCandidates, progressPercent, coreProgress, CLI_VERSION } = require('../toolchain');
+const { Toolchain, cliAsset, cliCandidates, progressPercent, coreProgress, CLI_VERSION, EXTRA_CORES, AVR_VERSION } = require('../toolchain');
 
 describe('toolchain', () => {
   it('maps every supported machine to an official release asset', () => {
@@ -62,4 +62,31 @@ describe('toolchain', () => {
     expect(fs.existsSync(path.join(dir, 'LICENSE.txt'))).toBe(true);
     fs.rmSync(dir, { recursive: true, force: true });
   }, 180000);
+});
+
+describe('hasCore', () => {
+  const cores = JSON.stringify({ platforms: [{ id: 'arduino:avr', installed_version: '1.8.6' }] });
+  const toolchain = (data) => {
+    const tc = new Toolchain({ managedDir: data });
+    tc._run = jest.fn(async (cli, [cmd]) => ({ success: true, stdout: cmd === 'config' ? `${data}\n` : cores, stderr: '' }));
+    return tc;
+  };
+
+  it('answers at once on a new computer, without asking arduino-cli for its cores', async () => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'impulse-core-'));
+    const tc = toolchain(data);
+    expect(await tc.hasCore('cli', 'arduino:avr')).toBe(false);
+    expect(tc._run).toHaveBeenCalledTimes(1);
+    fs.mkdirSync(path.join(data, 'packages'));
+    expect(await tc.hasCore('cli', 'arduino:avr')).toBe(true);
+    expect(await tc.hasCore('cli', 'esp32:esp32')).toBe(false);
+    fs.rmSync(data, { recursive: true, force: true });
+  });
+});
+
+it('new computers get the core releases the recipes were checked with', () => {
+  const verified = require('../ai/knowledge/recipes.verified.json');
+  const checked = new Set(Object.values(verified.results).flatMap((r) => Object.values(r)).map((v) => v.core));
+  const pinned = Object.values(EXTRA_CORES).filter((c) => c.version).map((c) => `${c.id}@${c.version}`);
+  expect([...checked].sort()).toEqual([`arduino:avr@${AVR_VERSION}`, ...pinned].sort());
 });

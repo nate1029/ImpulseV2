@@ -165,30 +165,6 @@ class ErrorMemory {
     return Math.min(confidence, 1.0);
   }
 
-  async addFix(errorId, fix) {
-    const fixRecord = {
-      id: Date.now().toString(),
-      errorId: errorId,
-      title: fix.title || 'User-provided fix',
-      description: fix.description || '',
-      solution: fix.solution || '',
-      keywords: fix.keywords || [],
-      errorPatterns: fix.errorPatterns || [],
-      timestamp: new Date().toISOString()
-    };
-
-    this.memory.fixes.push(fixRecord);
-
-    // Link fix to error
-    const error = this.memory.errors.find(e => e.id === errorId);
-    if (error) {
-      error.fixId = fixRecord.id;
-    }
-
-    await this.saveMemory();
-    return fixRecord;
-  }
-
   async getHistory(limit = 50) {
     const errors = this.memory.errors
       .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))

@@ -30,7 +30,7 @@ class BoardKnowledge {
       const err = String(res?.stderr || res?.stdout || '').trim();
       const platform = String(fqbn).split(':').slice(0, 2).join(':');
       throw new Error(/not found|unknown package|platform not installed|invalid fqbn|not installed/i.test(err)
-        ? `The core for ${fqbn} isn't installed. Install it with the Boards Manager (core ${platform}), then ask again.`
+        ? `The core for ${fqbn} isn't installed (${platform}). Impulse installs it when the person picks the board in the board menu.`
         : `arduino-cli couldn't describe ${fqbn}: ${err.split('\n')[0] || 'unknown error'}`);
     }
     const data = JSON.parse(res.stdout);

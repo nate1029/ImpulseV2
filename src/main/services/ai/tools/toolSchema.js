@@ -374,7 +374,7 @@ const TOOL_SCHEMA = {
 
   SEARCH_BOARDS: {
     name: 'search_boards',
-    description: 'Find boards by name across the installed cores and every core in the Boards Manager index. Returns each board\'s FQBN when its core is installed, and the core to install when it isn\'t.',
+    description: 'Find boards by name across the installed cores and every core in the board index. Returns each board\'s FQBN when its core is installed, and the core to install when it isn\'t.',
     parameters: {
       type: 'object',
       properties: {
@@ -424,25 +424,6 @@ const TOOL_SCHEMA = {
     }
   },
 
-  // Playground — hardware task instructions
-  UPDATE_PLAYGROUND: {
-    name: 'update_playground',
-    description: 'Display hardware instructions in the Playground tab. Use this to tell the user what physical steps to perform: wiring, component placement, connections, circuit setup, breadboard layout, pin mapping, etc. Content is shown as text in the Playground panel at the bottom of the IDE.',
-    parameters: {
-      type: 'object',
-      properties: {
-        content: {
-          type: 'string',
-          description: 'The hardware instructions or task description to display. Can include wiring steps, pin connections, component lists, or any physical setup instructions.'
-        },
-        append: {
-          type: 'boolean',
-          description: 'If true (default), appends to existing playground content. If false, replaces all existing content.'
-        }
-      },
-      required: ['content']
-    }
-  }
 };
 
 /**

@@ -45,6 +45,10 @@ function coded(message, code, { title = null, hint = '' } = {}) {
   return err;
 }
 
+/** arduino-cli has no core for the board. */
+const MISSING_CORE = /platform not installed|Platform '.+' not found/i;
+
+
 class ArduinoService {
   /**
    * @param {{ cliPath?: string|null, platformio?: PlatformIO, cacheDir?: string|null, serialList?: Function|null, daemon?: object|null }} [opts] the arduino-cli to run (see
@@ -207,182 +211,6 @@ class ArduinoService {
   }
 
   // ==================== 3️⃣ Output Parser ====================
-
-  /**
-   * Parse compile output to extract useful information
-   */
-  parseCompileOutput(stdout, stderr) {
-    const combined = stdout + '\n' + stderr;
-    const lines = combined.split('\n');
-    
-    const result = {
-      success: false,
-      programSize: null,
-      maxSize: null,
-      usagePercent: null,
-      warnings: [],
-      errors: [],
-      message: ''
-    };
-    
-    for (const line of lines) {
-      const lowerLine = line.toLowerCase();
-      
-      // Parse success - "Sketch uses X bytes"
-      const sizeMatch = line.match(/Sketch uses (\d+) bytes \((\d+)%\) of program storage space/);
-      if (sizeMatch) {
-        result.success = true;
-        result.programSize = parseInt(sizeMatch[1]);
-        result.usagePercent = parseInt(sizeMatch[2]);
-      }
-      
-      // Parse max size
-      const maxMatch = line.match(/Maximum is (\d+) bytes/);
-      if (maxMatch) {
-        result.maxSize = parseInt(maxMatch[1]);
-      }
-      
-      // Collect errors
-      if (lowerLine.includes('error:') || 
-          lowerLine.includes('was not declared') ||
-          lowerLine.includes('undefined reference')) {
-        result.errors.push(line.trim());
-      }
-      
-      // Collect warnings
-      if (lowerLine.includes('warning:') && !lowerLine.includes('error:')) {
-        result.warnings.push(line.trim());
-      }
-    }
-    
-    // Generate summary message
-    if (result.success) {
-      result.message = `Compilation successful. Uses ${result.programSize} bytes (${result.usagePercent}%)`;
-    } else if (result.errors.length > 0) {
-      result.message = result.errors[0];
-    } else {
-      result.message = 'Compilation failed';
-    }
-    
-    return result;
-  }
-
-  /**
-   * Parse upload output - improved detection for multiple board types
-   */
-  parseUploadOutput(stdout, stderr) {
-    const combined = stdout + '\n' + stderr;
-    const lines = combined.split('\n');
-    
-    const result = {
-      success: false,
-      progress: 0,
-      errors: [],
-      warnings: [],
-      message: ''
-    };
-    
-    // Success indicators for various board types
-    const successPatterns = [
-      /100%/,                                          // General progress completion
-      /avrdude.*done/i,                                // AVR boards (Uno, Nano, Mega)
-      /avrdude.*verified/i,                            // AVR verification
-      /avrdude.*flash verified/i,                      // AVR flash verified
-      /writing.*done/i,                                // Generic writing done
-      /hard resetting via rts pin/i,                   // ESP32/ESP8266 reset after upload
-      /leaving.*hard reset/i,                          // ESP32 variant
-      /hash of data verified/i,                        // ESP32 hash verification
-      /compressed \d+ bytes to \d+/i,                  // ESP32 compression success
-      /wrote \d+ bytes/i,                              // Generic write success
-      /flash written and target reset/i,              // STM32 boards
-      /upload.*complete/i,                             // Generic upload complete
-      /successfully/i,                                 // Generic success
-      /programming.*ok/i,                              // Some programmers
-    ];
-    
-    // Error patterns - more specific to avoid false positives
-    const errorPatterns = [
-      { pattern: /error:/i, type: 'error' },
-      { pattern: /fatal error/i, type: 'error' },
-      { pattern: /upload failed/i, type: 'error' },
-      { pattern: /timeout/i, type: 'error' },
-      { pattern: /permission denied/i, type: 'error' },
-      { pattern: /access denied/i, type: 'error' },
-      { pattern: /port.*not found/i, type: 'error' },
-      { pattern: /no such file or directory/i, type: 'error' },
-      { pattern: /device not found/i, type: 'error' },
-      { pattern: /programmer.*not responding/i, type: 'error' },
-      { pattern: /sync error/i, type: 'error' },
-      { pattern: /stk500.*not in sync/i, type: 'error' },
-      { pattern: /espcomm_upload_mem failed/i, type: 'error' },
-      { pattern: /a]fatal error occurred/i, type: 'error' },
-      { pattern: /serial port.*busy/i, type: 'error' },
-    ];
-    
-    for (const line of lines) {
-      const lowerLine = line.toLowerCase();
-      
-      // Check for success indicators
-      for (const pattern of successPatterns) {
-        if (pattern.test(line)) {
-          result.success = true;
-          result.progress = 100;
-          break;
-        }
-      }
-      
-      // Parse progress percentage
-      const progressMatch = line.match(/(\d+)%/);
-      if (progressMatch) {
-        const progress = parseInt(progressMatch[1]);
-        result.progress = Math.max(result.progress, progress);
-        if (progress >= 100) {
-          result.success = true;
-        }
-      }
-      
-      // Check for errors (but not false positives like "error correction")
-      for (const { pattern } of errorPatterns) {
-        if (pattern.test(line)) {
-          // Exclude false positives
-          if (!lowerLine.includes('error correction') && 
-              !lowerLine.includes('no error')) {
-            result.errors.push(line.trim());
-          }
-        }
-      }
-      
-      // Collect warnings
-      if (lowerLine.includes('warning:') && !lowerLine.includes('error:')) {
-        result.warnings.push(line.trim());
-      }
-    }
-    
-    // If we found errors but also success indicators, check if it's a fatal error
-    if (result.errors.length > 0) {
-      const hasFatalError = result.errors.some(e => 
-        /fatal|failed|cannot|unable/i.test(e)
-      );
-      if (hasFatalError) {
-        result.success = false;
-      }
-    }
-    
-    // Generate message
-    if (result.success) {
-      result.message = 'Upload complete';
-    } else if (result.errors.length > 0) {
-      // Get the most relevant error message
-      const relevantError = result.errors.find(e => 
-        /error:|failed|timeout|denied|not found/i.test(e)
-      ) || result.errors[0];
-      result.message = relevantError;
-    } else {
-      result.message = 'Upload status unknown - check output for details';
-    }
-    
-    return result;
-  }
 
   // ==================== Board/Port Management ====================
 
@@ -759,7 +587,13 @@ class ArduinoService {
     // Libraries the sketch needs are installed first (from the index), and any
     // the compiler still misses are installed and the build run again.
     const attempt = async () => {
-      const r = await run();
+      let r = await run();
+      // First start: the ESP32 boards may still be installing behind the window. Wait for them, then build.
+      if (r.code !== 0 && this.installEsp32 && /^esp32:esp32:/.test(boardFQBN) && MISSING_CORE.test(r.output || '')) {
+        job.line('The ESP32 boards are being installed. This happens once…');
+        await this.installEsp32();
+        r = await run();
+      }
       return { success: r.code === 0 && !r.reason, error: r.output, ...r };
     };
     const built = await this._withLibraries(attempt, { fqbn: boardFQBN, sketchPath, onLine: (text) => job.line(text) });
@@ -1106,7 +940,7 @@ class ArduinoService {
     if (built.code !== 0) {
       fs.rmSync(outputDir, { recursive: true, force: true });
       // A simulated board whose core isn't installed yet: the simulator offers to install it.
-      const missingCore = /platform not installed|Platform '.+' not found/i.test(built.stderr) ? extraCoreFor(boardFQBN) || undefined : undefined;
+      const missingCore = MISSING_CORE.test(built.stderr) ? extraCoreFor(boardFQBN) || undefined : undefined;
       return { success: false, error: ArduinoService.explainToolchainError(built.stderr) || built.stderr, missingCore };
     }
     const firmware = this._readFirmware(outputDir, boardFQBN);
@@ -1153,7 +987,7 @@ class ArduinoService {
         '--output-dir', outputDir, dir,
       ], { cwd: dir, timeout: 180000 });
       if (!result.success) {
-        const missingCore = /platform not installed|Platform '.+' not found/i.test(result.stderr) ? extraCoreFor(boardFQBN) || undefined : undefined;
+        const missingCore = MISSING_CORE.test(result.stderr) ? extraCoreFor(boardFQBN) || undefined : undefined;
         return { success: false, error: ArduinoService.explainToolchainError(result.stderr) || result.stderr.trim() || 'Compile failed', missingCore };
       }
       const files = fsSync.readdirSync(outputDir);
@@ -1184,48 +1018,14 @@ class ArduinoService {
       return 'The installed board toolchain is built for Intel Macs and needs Rosetta 2. ' +
         'Install it with: softwareupdate --install-rosetta --agree-to-license, then try again.';
     }
-    if (/platform not installed|Platform '.+' not found/i.test(text)) {
-      return 'The core for this board is not installed. Open Board Manager and install it, then try again.';
+    if (MISSING_CORE.test(text)) {
+      return 'The core for this board is not installed. Pick the board in the board menu and Impulse installs it.';
     }
     return null;
   }
 
   sketchDir(sketchPath) {
     return sketchPath.toLowerCase().endsWith('.ino') ? path.dirname(sketchPath) : sketchPath;
-  }
-
-  /**
-   * Compile and export the .hex/.bin/.elf next to the sketch (sketch/build/<fqbn>/).
-   */
-  async exportBinaries(sketchPath, boardFQBN) {
-    const pioRoot = this.platformioRoot(sketchPath);
-    if (pioRoot) {
-      const res = await this.platformio.build(pioRoot);
-      if (!res.success) return { success: false, error: res.error };
-      const outputDir = await this.platformio.buildOutputDir(pioRoot, res.env);
-      const files = require('fs').readdirSync(outputDir).filter(f => /^firmware\./.test(f));
-      return { success: true, outputDir, files };
-    }
-    if (!this.validateFQBN(boardFQBN)) return { success: false, error: 'Select a board first.' };
-    const dir = this.sketchDir(sketchPath);
-    const result = await this.runCommand(['compile', '--fqbn', boardFQBN, '--export-binaries', dir], { cwd: dir, timeout: 180000 });
-    if (!result.success) {
-      return { success: false, error: ArduinoService.explainToolchainError(result.stderr) || result.stderr.trim() || 'Export failed' };
-    }
-    const outputDir = path.join(dir, 'build', boardFQBN.split(':').slice(0, 3).join('.'));
-    let files = [];
-    try { files = (await fs.readdir(outputDir)).filter(f => /\.(hex|bin|elf|eep|uf2)$/i.test(f)); } catch { /* listed below as empty */ }
-    return { success: true, outputDir, files };
-  }
-
-  /**
-   * Zip the sketch folder with `arduino-cli sketch archive`.
-   */
-  async archiveSketch(sketchPath, destinationZip) {
-    const dir = this.sketchDir(sketchPath);
-    const result = await this.runCommand(['sketch', 'archive', dir, destinationZip], { timeout: 120000 });
-    if (!result.success) return { success: false, error: result.stderr.trim() || 'Archive failed' };
-    return { success: true, archivePath: destinationZip };
   }
 
   /** `board details` for a board: from the daemon, else from arduino-cli. Null when neither answers. */
@@ -1262,69 +1062,6 @@ class ArduinoService {
     return options;
   }
 
-  /**
-   * Programmers available for a board (e.g. AVRISP mkII, USBasp).
-   * @returns {Promise<{id: string, name: string}[]>}
-   */
-  async listProgrammers(boardFQBN) {
-    if (!this.validateFQBN(boardFQBN)) return [];
-    const data = await this._boardDetails(boardFQBN);
-    if (!data) return [];
-    return (data.programmers || []).filter(p => p && p.id).map(p => ({ id: p.id, name: p.name || p.id }));
-  }
-
-  /**
-   * Compile and upload through an external programmer (ISP).
-   */
-  async uploadWithProgrammer(sketchPath, boardFQBN, programmerId, port) {
-    if (!this.validateFQBN(boardFQBN)) return { success: false, error: 'Select a board first.' };
-    const dir = this.sketchDir(sketchPath);
-    const args = ['compile', '--fqbn', boardFQBN, '--upload', '--programmer', programmerId, '--verbose'];
-    if (port) args.push('--port', port);
-    args.push(dir);
-    try {
-      return await this.jobs.run({ kind: 'upload', sketchPath, fqbn: boardFQBN, port: port || null, label: `programmer ${programmerId}` }, async (job) => {
-        job.stage('compiling');
-        const { code, output, reason } = await this._runStreaming(job, args, { cwd: dir, idleMs: this.timeouts.uploadIdleMs, maxMs: this.timeouts.uploadMaxMs });
-        const memory = parseMemory(output);
-        if (code === 0) return { success: true, output, memory, summary: summaryLines(memory), message: `Uploaded with ${programmerId}` };
-        throw this._failure(output, 'upload', { reason, code, memory, fqbn: boardFQBN });
-      });
-    } catch (error) {
-      const handled = this._handled(error, 'Arduino Upload (programmer)', { sketchPath, boardFQBN, programmerId });
-      return { success: false, error: [handled.title, handled.hint].filter(Boolean).join(' '), code: handled.code, output: handled.output };
-    }
-  }
-
-  /**
-   * Hardware details for a connected port (VID/PID, serial number, matching boards).
-   */
-  async boardInfo(port) {
-    const result = await this.runCommand(['board', 'list', '--format', 'json']);
-    if (!result.success) return { success: false, error: result.stderr.trim() || 'Could not list boards' };
-    try {
-      const data = JSON.parse(result.stdout);
-      const list = data.detected_ports || data.ports || data;
-      const entry = (Array.isArray(list) ? list : []).find(item => (item.port || item)?.address === port);
-      if (!entry) return { success: false, error: `No device found on ${port}. Is it still plugged in?` };
-      const p = entry.port || entry;
-      const props = p.properties || {};
-      return {
-        success: true,
-        info: {
-          port: p.address,
-          protocol: p.protocol_label || p.protocol || 'serial',
-          vid: props.vid || null,
-          pid: props.pid || null,
-          serialNumber: props.serialNumber || null,
-          boards: (entry.matching_boards || []).map(b => ({ name: b.name, fqbn: b.fqbn }))
-        }
-      };
-    } catch {
-      return { success: false, error: 'Could not read board list output' };
-    }
-  }
-
   /** The last build when it is of exactly these sources for this board and only minutes old, else null (compile first). */
   async _freshBuild(job, sketchPath, boardFQBN) {
     const last = this._lastBuild;
@@ -1358,62 +1095,7 @@ class ArduinoService {
     }
   }
 
-  /**
-   * Upload without compiling first (the sketch was compiled already). Throws on failure.
-   */
-  async uploadOnly(sketchPath, boardFQBN, port) {
-    if (!sketchPath || !boardFQBN || !port) throw new Error('Sketch path, board FQBN, and port are required');
-    return this.jobs.run({ kind: 'upload', sketchPath, fqbn: boardFQBN, port }, (job) => this._uploadJob(job, sketchPath, boardFQBN, port));
-  }
-
   // ==================== Library Operations ====================
-
-  /**
-   * Update the library index (call before search for fresh results)
-   */
-  async libUpdateIndex() {
-    const result = await this.runCommand(['lib', 'update-index']);
-    return result.success;
-  }
-
-  /**
-   * Search for libraries. Returns { libraries: [{ name, author, version, sentence, paragraph, category, available_versions }] }
-   */
-  async libSearch(query) {
-    const q = query != null ? String(query).trim() : '';
-    if (!q) return { libraries: [] };
-    return new Promise((resolve, reject) => {
-      const args = ['lib', 'search', '--format', 'json', '--omit-releases-details', q];
-      const proc = spawn(this.cliPath, args);
-      let stdout = '';
-      let stderr = '';
-      proc.stdout.on('data', d => { stdout += d.toString(); });
-      proc.stderr.on('data', d => { stderr += d.toString(); });
-      proc.on('close', code => {
-        if (code !== 0) {
-          reject(new Error(stderr || 'Library search failed'));
-          return;
-        }
-        try {
-          const data = JSON.parse(stdout);
-          const libs = (data.libraries || []).slice(0, 100).map(lib => ({
-            name: lib.name,
-            author: lib.latest?.author || '',
-            version: lib.latest?.version || (lib.available_versions && lib.available_versions[0]) || '',
-            sentence: lib.latest?.sentence || '',
-            paragraph: lib.latest?.paragraph || '',
-            category: lib.latest?.category || 'Uncategorized',
-            website: lib.latest?.website || '',
-            available_versions: lib.available_versions || []
-          }));
-          resolve({ libraries: libs });
-        } catch (e) {
-          reject(new Error(`Failed to parse lib search: ${e.message}`));
-        }
-      });
-      proc.on('error', err => reject(new Error(`Failed to run: ${err.message}`)));
-    });
-  }
 
   /**
    * Install a library. libSpec = "Name" or "Name@1.0.0"
@@ -1441,36 +1123,6 @@ class ArduinoService {
   }
 
   /**
-   * List installed libraries. Returns { installed_libraries: [{ name, author, version, sentence, ... }] }
-   */
-  async libList() {
-    const reply = await this._rpc('LibraryList');
-    const data = reply || await (async () => {
-      const result = await this.runCommand(['lib', 'list', '--format', 'json']);
-      if (!result.success) throw new Error(result.stderr || 'Library list failed');
-      try {
-        return JSON.parse(result.stdout);
-      } catch (e) {
-        throw new Error(`Failed to parse lib list: ${e.message}`);
-      }
-    })();
-    const libs = (data.installed_libraries || []).map(item => {
-      const lib = item.library || item;
-      return {
-        name: lib.name,
-        author: lib.author || '',
-        version: lib.version || '',
-        sentence: lib.sentence || '',
-        paragraph: lib.paragraph || '',
-        category: lib.category || 'Uncategorized',
-        website: lib.website || '',
-        install_dir: lib.install_dir
-      };
-    });
-    return { installed_libraries: libs };
-  }
-
-  /**
    * Uninstall a library by name
    */
   async libUninstall(libName) {
@@ -1485,173 +1137,6 @@ class ArduinoService {
 
   // ==================== Core / Board Manager ====================
 
-  /**
-   * Search installable cores (Boards Manager). Keyword optional.
-   * Returns [{ id, name, latest, installed }] or similar.
-   */
-  async coreSearch(keyword = '') {
-    await this.ensureCoreIndexed({ wait: true });
-    const args = ['core', 'search', '--format', 'json'];
-    if (keyword && String(keyword).trim()) args.push(String(keyword).trim());
-    const result = await this.runCommand(args);
-    if (!result.success) {
-      throw new Error(result.stderr || 'Core search failed');
-    }
-    try {
-      const data = JSON.parse(result.stdout);
-      const raw = Array.isArray(data) ? data : (data?.platforms || data?.cores || data?.results || []);
-      return this._normalizeCoreSearchResults(raw);
-    } catch (e) {
-      throw new Error(`Parse core search: ${e.message}`);
-    }
-  }
-
-  _normalizeCoreSearchResults(platforms) {
-    if (!Array.isArray(platforms)) return [];
-    return platforms.map(p => {
-      const id = p.id || p.platform?.id || '';
-      const releases = p.releases || {};
-      const versions = Object.keys(releases);
-      const latestVer = versions.length ? versions[versions.length - 1] : '';
-      const release = latestVer ? releases[latestVer] : null;
-      const name = release?.name || p.name || p.platform?.name || id;
-      return { id, name, latest: latestVer };
-    }).filter(p => p.id);
-  }
-
-  /** One installed platform as the Boards Manager shows it. Accepts the daemon's and the CLI's shape. */
-  _installedCore(p) {
-    const id = p.metadata?.id || p.id || p.platform?.id || p.name;
-    const installed = p.installed_version || p.installed || p.version || '';
-    return { id, name: p.releases?.[installed]?.name || p.name || p.platform?.name || id, installed };
-  }
-
-  /**
-   * List installed cores. Returns array of { id, name, installed }.
-   */
-  async coreList() {
-    const reply = await this._rpc('PlatformSearch', { search_args: '', manually_installed: true });
-    if (reply) return (reply.search_output || []).filter((p) => p.installed_version).map((p) => this._installedCore(p));
-    const result = await this.runCommand(['core', 'list', '--format', 'json']);
-    if (!result.success) return [];
-    try {
-      const data = JSON.parse(result.stdout);
-      const raw = Array.isArray(data) ? data : (data?.installed_platforms || data?.platforms || []);
-      return Array.isArray(raw) ? raw.map((p) => this._installedCore(p)) : [];
-    } catch (e) {
-      console.warn('Parse core list:', e.message);
-      return [];
-    }
-  }
-
-  /**
-   * Install a core. coreId e.g. "arduino:avr", "esp32:esp32"
-   */
-  async coreInstall(coreId) {
-    const id = String(coreId || '').trim();
-    if (!id) throw new Error('Core ID is required (e.g. arduino:avr or esp32:esp32)');
-    return new Promise((resolve, reject) => {
-      const args = ['core', 'install', '--format', 'json', id];
-      const proc = spawn(this.cliPath, args);
-      let stdout = '';
-      let stderr = '';
-      proc.stdout.on('data', d => { stdout += d.toString(); });
-      proc.stderr.on('data', d => { stderr += d.toString(); });
-      proc.on('close', code => {
-        if (code === 0) {
-          this.toolchainChanged();
-          this.coreIndexed = true;
-          resolve({ success: true, output: stdout + stderr });
-        } else {
-          reject(new Error(stderr || stdout || `Core install failed with code ${code}`));
-        }
-      });
-      proc.on('error', err => reject(new Error(`Failed to run: ${err.message}`)));
-    });
-  }
-
-  /**
-   * Uninstall a core. coreId e.g. "arduino:avr", "esp32:esp32"
-   */
-  async coreUninstall(coreId) {
-    const id = String(coreId || '').trim();
-    if (!id) throw new Error('Core ID is required');
-    const result = await this.runCommand(['core', 'uninstall', id]);
-    if (!result.success) {
-      throw new Error(result.stderr || result.stdout || 'Core uninstall failed');
-    }
-    return { success: true };
-  }
-
-  /**
-   * List example sketches. If libraryName is given, only that library's examples.
-   * Returns array of { name, library, path } or similar (path to example folder).
-   */
-  async libExamples(libraryName = '') {
-    const args = ['lib', 'examples'];
-    if (libraryName && String(libraryName).trim()) args.push(String(libraryName).trim());
-    args.push('--format', 'json');
-    const result = await this.runCommand(args);
-    if (!result.success) {
-      try {
-        const text = (result.stdout || result.stderr || '').trim();
-        if (!text) return [];
-        return this._parseLibExamplesText(text);
-      } catch (_) {
-        return [];
-      }
-    }
-    try {
-      const data = JSON.parse(result.stdout);
-      if (Array.isArray(data)) return data;
-      if (data.examples && Array.isArray(data.examples)) return data.examples;
-      return [];
-    } catch (e) {
-      return this._parseLibExamplesText(result.stdout || '');
-    }
-  }
-
-  _parseLibExamplesText(text) {
-    const out = [];
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    let currentLib = '';
-    for (const line of lines) {
-      if (line.includes(' ') && (line.endsWith('.ino') || line.includes('/') || line.includes('\\'))) {
-        const path = line.replace(/^[\s\S]*?\s+/, '').trim();
-        if (path) out.push({ name: path.split(/[/\\]/).pop() || path, library: currentLib, path });
-      } else if (line) {
-        currentLib = line;
-      }
-    }
-    return out;
-  }
-
-  /**
-   * Get all library examples with full paths (using install_dir from lib list + fs).
-   * Returns [{ name, library, path }] where path is the example folder.
-   */
-  async libExamplesWithPaths(libraryFilter = '') {
-    const libList = await this.libList();
-    const libs = libList.installed_libraries || [];
-    const results = [];
-    for (const lib of libs) {
-      const installDir = lib.install_dir || lib.installDir;
-      if (!installDir || (libraryFilter && !lib.name.toLowerCase().includes(String(libraryFilter).toLowerCase()))) continue;
-      const examplesDir = path.join(installDir, 'examples');
-      try {
-        const entries = await fs.readdir(examplesDir, { withFileTypes: true });
-        for (const e of entries) {
-          if (e.isDirectory()) {
-            const examplePath = path.join(examplesDir, e.name);
-            results.push({ name: e.name, library: lib.name, path: examplePath });
-          }
-        }
-      } catch (_) {
-        // no examples folder or not readable
-      }
-    }
-    return results.sort((a, b) => (a.library + a.name).localeCompare(b.library + b.name));
-  }
 }
 
 module.exports = ArduinoService;

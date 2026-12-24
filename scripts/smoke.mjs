@@ -72,14 +72,14 @@ try {
   await send('Runtime.enable');
   await send('Page.reload', { ignoreCache: true });
   // Wait for the UI rather than a fixed time: a slow CI runner can take longer than 5 s.
-  const uiReady = `!!document.querySelector('.app-footer .status-item') && !!document.getElementById('aiMessages')`;
+  const uiReady = `!!window.simManager && !!document.querySelector('.v-empty')`;
   let ready = false;
   for (const end = Date.now() + 30000; Date.now() < end && !ready;) {
     await sleep(500);
     ready = await evaluate(uiReady).catch(() => false);
   }
   await sleep(1500);
-  if (!ready) problems.push('UI did not finish initialising (status bar / AI panel missing)');
+  if (!ready) problems.push('UI did not finish initialising (chat window or simulator missing)');
 
   // The start screen, every menu, the account
   // (this build has no cloud address, so it explains local mode), the side

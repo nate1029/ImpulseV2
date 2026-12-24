@@ -98,3 +98,9 @@ export class SoftUartRx {
     step();
   }
 }
+
+/** Baud rate from the first `Serial.begin(N)`, defaulting to 9600. */
+export function detectBaud(code) {
+  const m = /\bSerial\s*\.\s*begin\s*\(\s*(\d{3,7})\s*[,)]/.exec(String(code || ''));
+  return m ? Number(m[1]) : 9600;
+}

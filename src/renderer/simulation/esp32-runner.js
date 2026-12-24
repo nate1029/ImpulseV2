@@ -18,8 +18,6 @@ const GPIO_COUNT = 64;
 const EDGE_PWM_MAX_HZ = 400;
 const ADC_REF = 3.3;
 
-// Arduino-ESP32 pinMode values (esp32-hal-gpio.h).
-const MODE_INPUT = 0x01;
 const MODE_OUTPUT = 0x03;
 const MODE_PULLUP = 0x04;
 const MODE_PULLDOWN = 0x08;
@@ -649,4 +647,3 @@ export class Esp32Runner {
   }
 }
 
-export const ESP32_MODES = { MODE_INPUT, MODE_OUTPUT, MODE_PULLUP, MODE_PULLDOWN, MODE_OPEN_DRAIN };

@@ -77,7 +77,7 @@ function register(ipcMain, ctx) {
       code: typeof sketchCode === 'string' ? sketchCode : '',
       board: options?.board,
       catalog: options?.catalog,
-      parts: options?.parts,
+      parts: options?.parts
     }, { success: false, error: 'Invalid sketch code' });
     if (!parsed.ok) return parsed.defaultResult;
     try {
@@ -112,7 +112,7 @@ function register(ipcMain, ctx) {
         circuit: uiState.circuit ?? null,
         escalate: ctx.escalate ?? 0,
         projectFiles: projectList.slice(0, 40).map((f) => f.file),
-        openFile: projectList.find((f) => f.open)?.file || null,
+        openFile: projectList.find((f) => f.open)?.file || null
       };
       const effectiveMode = parsed.data.mode === 'learn' ? 'learn' : 'agent';
       // Each step goes to the chat as it happens (the orb's label).
@@ -135,28 +135,6 @@ function register(ipcMain, ctx) {
     return { success: true, cancelled: wasRunning };
   }));
 
-  ipcMain.handle('ai:analyze-error', withDebugLog('ai:analyze-error', async (event, errorMessage, context) => {
-    const parsed = parseOrDefault(schemas.aiAnalyzeError, { errorMessage: errorMessage ?? '', context }, defaultFail);
-    if (!parsed.ok) return parsed.defaultResult;
-    try {
-      const result = await aiAgent.analyzeError(parsed.data.errorMessage, parsed.data.context);
-      return { success: true, data: result };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Analyze failed' };
-    }
-  }));
-
-  ipcMain.handle('ai:analyze-serial', withDebugLog('ai:analyze-serial', async (event, serialOutput, lines) => {
-    const parsed = parseOrDefault(schemas.aiAnalyzeSerial, { serialOutput: serialOutput ?? '', lines: lines ?? [] }, defaultFail);
-    if (!parsed.ok) return parsed.defaultResult;
-    try {
-      const result = await aiAgent.analyzeSerialOutput(parsed.data.serialOutput, parsed.data.lines);
-      return { success: true, data: result };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Analyze failed' };
-    }
-  }));
-
   ipcMain.handle('ai:summarize-history', withDebugLog('ai:summarize-history', async () => {
     try {
       const summary = await aiAgent.summarizeAndCompact();
@@ -172,15 +150,6 @@ function register(ipcMain, ctx) {
       return { success: true };
     } catch (error) {
       return { success: false, error: error?.message ?? 'Clear failed' };
-    }
-  }));
-
-  ipcMain.handle('ai:get-memory-stats', withDebugLog('ai:get-memory-stats', async () => {
-    try {
-      const stats = await aiAgent.memory.getStats();
-      return { success: true, data: stats ?? {} };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Get stats failed' };
     }
   }));
 

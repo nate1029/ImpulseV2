@@ -548,7 +548,7 @@ const defs = {
   'impulse-generic-digital': {
     label: 'Generic digital sensor', category: 'Sensors', tag: 'impulse-sensor-module', behavior: DigitalModuleBehavior, interactive: true,
     keywords: ['generic', 'digital', 'custom sensor', 'any sensor', 'other', 'placeholder', 'switch output', 'module'],
-    description: 'Stands in for any sensor with an on/off output. Toggle OUT from the inspector or click it while running.',
+    description: 'Stands in for any sensor with an on/off output. Toggle OUT in its settings or click it while running.',
     attrs: { label: 'DIGITAL SENSOR', pins: 'VCC,GND,OUT', icon: 'pulse', activeLow: 'false', active: 'false' },
     controls: [toggle('active', 'Output active'), toggle('activeLow', 'Active LOW'), text('label', 'Name on the board')],
   },
@@ -805,16 +805,3 @@ export function savedType(type) {
   return PARTS[type]?.saveAs || type;
 }
 
-export const BOARD_TYPES = Object.values(PARTS).filter(p => p.board).map(p => p.type);
-
-/** Short summary of every part for the AI circuit builder. */
-export function catalogForAi() {
-  return Object.values(PARTS).map((p) => ({
-    type: p.type,
-    label: p.label,
-    category: p.category,
-    attrs: p.attrs,
-    pins: p.pins || null,
-    description: p.description,
-  }));
-}

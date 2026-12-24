@@ -32,8 +32,8 @@
     "dev": "concurrently --kill-others \"vite\" \"wait-on http://localhost:5173 && electron . --dev\"",
     "dev:renderer": "vite",
     "build:renderer": "vite build",
-    "build": "npm run build:renderer && electron-builder",
-    "build:win": "npm run build:renderer && electron-builder --win",
+    "build": "npm run build:renderer && node scripts/pack-tools.mjs && electron-builder",
+    "build:win": "npm run build:renderer && node scripts/pack-tools.mjs && electron-builder --win",
     "build:mac": "npm run build:renderer && electron-builder --mac",
     "build:linux": "npm run build:renderer && electron-builder --linux",
     "build:all": "npm run build:renderer && electron-builder --win --mac --linux",
@@ -82,8 +82,6 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
-    "@neon/config": "^1.10.1",
-    "@neon/env": "^1.6.9",
     "@serialport/parser-readline": "^12.0.0",
     "@wokwi/elements": "^1.9.2",
     "avr8js": "^0.21.0",
@@ -92,6 +90,7 @@
     "electron-updater": "^6.7.3",
     "rp2040js": "1.4.0",
     "serialport": "^12.0.0",
+    "xz-decompress": "0.2.3",
     "zod": "^3.23.8"
   },
   "allowScripts": {
@@ -127,7 +126,8 @@
       "!node_modules/@lit/**",
       "!node_modules/@lit-labs/**",
       "!node_modules/@types/**",
-      "!node_modules/csstype/**"
+      "!node_modules/csstype/**",
+      "!node_modules/@anthropic-ai/sdk/src/**"
     ],
     "publish": {
       "provider": "github",
@@ -144,6 +144,16 @@
         }
       ],
       "icon": "assets/icon.png",
+      "extraResources": [
+        {
+          "from": "build/tools/arduino-cli",
+          "to": "arduino-cli"
+        },
+        {
+          "from": "build/tools/qemu",
+          "to": "qemu"
+        }
+      ],
       "signAndEditExecutable": true,
       "signtoolOptions": {
         "signingHashAlgorithms": [
@@ -222,6 +232,9 @@
     "appImage": {
       "artifactName": "Impulse-IDE-${version}-${arch}.${ext}"
     },
+    "electronLanguages": [
+      "en-US"
+    ],
     "npmRebuild": false,
     "afterPack": "build/afterPack.cjs"
   }

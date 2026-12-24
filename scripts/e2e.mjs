@@ -145,7 +145,7 @@ try {
   };
 
   await send('Runtime.enable');
-  await waitFor(`!!document.querySelector('.app-footer .status-item') && !!window.simManager`, 30000, 'the UI');
+  await waitFor(`!!document.querySelector('.v-empty') && !!window.simManager`, 30000, 'the UI');
   // A machine without the Arduino tools sees the setup dialog first.
   if (await evaluate(`!!document.querySelector('.setup-dialog')`)) await evaluate(`document.querySelector('.setup-dialog [data-act=later]').click()`);
   await sleep(1500);
@@ -227,7 +227,7 @@ try {
       await evaluate(`document.getElementById('simExamplesBtn').click()`);
       await waitFor(`!!document.querySelector('.sim-gallery-card')`, 5000, 'the gallery');
       await evaluate(`(() => { const c = [...document.querySelectorAll('.sim-gallery-card')].find(c => /Button and LED/.test(c.textContent)); c.click(); [...document.querySelectorAll('.sim-overlay button')].find(b => /Open example/.test(b.textContent)).click(); })()`);
-      await waitFor(`[...document.querySelectorAll('.tab')].some(t => /button\\.ino/.test(t.textContent))`, 15000, 'the example sketch');
+      await waitFor(`window.state.openFiles.some(f => /button\\.ino$/.test(f.path))`, 15000, 'the example sketch');
       if (!fs.existsSync(path.join(sketchbook, 'Impulse Examples', 'button', 'diagram.json'))) throw new Error('the example was not written to the sketchbook');
       await evaluate(`window.impulse.showSimulator(); document.getElementById('simPlayBtn').click()`);
       await waitFor(`window.simManager.running`, 120000, 'the simulation to start');
@@ -303,7 +303,8 @@ try {
     // A new file.
     const made = await tool('set_editor_code', { file: 'extra.h', code: '#pragma once\n' });
     if (!made.success || !made.created || read('extra.h') !== '#pragma once\n') throw new Error(`creating extra.h: ${JSON.stringify(made)}`);
-    await waitFor(`[...document.querySelectorAll('#fileTree *')].some(e => e.textContent.trim() === 'extra.h')`, 5000, 'extra.h in the file tree');
+    await evaluate(`window.impulse.shell.openBench('files')`);
+    await waitFor(`/extra\\.h/.test(document.getElementById('vPane-files').textContent)`, 5000, 'extra.h in the file list');
     // The open file, through the editor.
     await tool('set_editor_code', { code: 'int helper() { return 1; }\n' });
     await waitFor(`window.state.editor.getValue() === 'int helper() { return 1; }\\n'`, 5000, 'the editor to show the new header');
@@ -328,7 +329,7 @@ try {
       const { ipcMain } = process.mainModule.require('electron');
       const answer = (channel, fn) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, fn); };
       answer('ai:ready', async () => ({ success: true }));
-      answer('ai:process-query', (e, q, c, mode) => { global.__e2eMode = mode; e.sender.send('ai:step', { type: 'thinking' }); return new Promise((r) => { global.__e2eFinish = r; }); });
+      answer('ai:process-query', (e, q, c, mode) => { global.__e2eMode = mode; global.__e2eStep = (s) => e.sender.send('ai:step', s); global.__e2eStep({ type: 'thinking' }); return new Promise((r) => { global.__e2eFinish = r; }); });
       answer('ai:generate-circuit', async () => ({ success: true, circuit: {
         parts: [{ type: 'wokwi-arduino-uno', id: 'uno' }, { type: 'wokwi-led', id: 'led1' }, { type: 'wokwi-resistor', id: 'resistor1', attrs: { value: '220' } }],
         connections: [['uno:13', 'resistor1:1'], ['resistor1:2', 'led1:A'], ['led1:C', 'uno:GND.1']] } }));
@@ -343,6 +344,10 @@ try {
     if (await evaluate(`window.simManager.canvas.wires.length`)) throw new Error('wired before the code was written');
     await waitFor(`document.querySelector('.v-send')?.hasAttribute('data-busy') === true`, 3000, 'the working agent');
     await audit('a build in progress');
+    // One status line whose words change, never a list of what was done.
+    for (const name of ['show_parts', 'libraries', 'compile_sketch']) await inMain(`global.__e2eStep({ type: 'tool', name: '${name}' })`);
+    await waitFor(`document.querySelector('.v-now')?.textContent === 'Compiling the code…'`, 2000, 'the status line to change');
+    if (await evaluate(`document.querySelectorAll('.v-now').length + document.querySelectorAll('.v-thread li').length`) !== 1) throw new Error('the steps are listed');
     const tool = (name, args) => evaluate(`window.electronAPI.ai.executeTool(${JSON.stringify(name)}, ${JSON.stringify(args)})`);
     const shown = (await tool('show_parts', { parts: ['red LED', '220 ohm resistor', 'fingerprint reader'] })).data;
     if (shown?.onCanvas?.length !== 2 || shown.notSimulated?.join() !== 'fingerprint reader') throw new Error(`show_parts: ${JSON.stringify(shown)}`);
@@ -356,6 +361,40 @@ try {
     // The next chat starts clean, not with this circuit.
     await evaluate(`window.impulse.shell.newChat()`);
     await waitFor(`window.simManager.canvas.parts.length === 1 && !window.simManager.canvas.wires.length`, 5000, 'an empty canvas for the next chat');
+  });
+
+  // Boards are set directly: their cores need not be installed here.
+  await step('the simulator follows the chosen board, whatever board the wiring comes back with', async () => {
+    const board = (fqbn) => evaluate(`window.state.selectedBoard = ${JSON.stringify(fqbn)}; window.dispatchEvent(new CustomEvent('impulse:board-changed', { detail: { fqbn: ${JSON.stringify(fqbn)} } }))`);
+    const drawn = `window.simManager.board.id + ' ' + window.simManager.canvas.parts.length + ' ' + window.simManager.canvas.wires.length`;
+    const ask = (text) => evaluate(`(() => { const f = document.querySelector('.v-composer textarea.v-input'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    const finish = (response) => inMain(`global.__e2eFinish({ success: true, data: { response: ${JSON.stringify(response)}, toolResults: [{ success: true, tool: 'set_editor_code' }], usage: {} } })`);
+    await board('arduino:avr:uno');
+    await evaluate(`window.__verify = window.impulse.ai.verify; window.__checks = [{ ok: false, stage: 'compile', board: 'ESP32-S3', error: 'RAW COMPILER ERROR' }, { ok: true, stage: 'done', results: [], simSeconds: 3, board: 'ESP32-S3' }]; window.impulse.ai.verify = async () => window.__checks.shift()`);
+    await ask('Blink a red LED');
+    await waitFor(`${drawn} === 'uno 2 0'`, 5000, 'the parts on the Uno');
+    await board('esp32:esp32:esp32s3');
+    await waitFor(`${drawn} === 'esp32s3 2 0'`, 3000, 'the ESP32-S3 in the simulator');
+    await evaluate(`window.electronAPI.ai.executeTool('set_editor_code', { code: 'void setup() {}\\nvoid loop() {}\\n' })`);
+    // The stand-in wiring is drawn for an Uno; the simulator stays on the chosen board.
+    await finish('First answer.');
+    await waitFor(`/Fixing an error/.test(document.querySelector('.v-now')?.textContent || '')`, 15000, 'the repair to start');
+    if (!/^esp32s3 /.test(await evaluate(drawn))) throw new Error(`the wiring changed the board: ${await evaluate(drawn)}`);
+    const during = await evaluate(`document.querySelector('.v-thread').textContent`);
+    if (/RAW COMPILER ERROR|SIMULATOR|found a problem/.test(during)) throw new Error(`the person sees the error: ${during}`);
+    await sleep(800); // the second request reaches the stand-in agent
+    await finish('Second answer.');
+    await waitFor(`/Works in the simulator/.test(document.querySelector('.v-thread').textContent)`, 15000, 'the check to pass');
+    const after = await evaluate(`document.querySelector('.v-thread').textContent`);
+    if (/First answer|RAW COMPILER ERROR/.test(after) || !/Second answer/.test(after)) throw new Error(`the repaired answer did not replace the first: ${after}`);
+    // Play while the board is still being swapped runs on the new board, also in a
+    // covered window, which draws no frames.
+    await evaluate(`window.simManager.stop(); window.__ran = []; window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = () => 0; window.simManager._opening = new Promise((r) => setTimeout(r, 700)); window.simManager._compile = async (sketch, b) => { window.__ran.push(b.id); return { success: false, error: 'stopped by the test' }; }`);
+    await board('arduino:avr:mega');
+    await evaluate(`Promise.race([window.simManager.run(), new Promise((r) => setTimeout(r, 8000))])`);
+    const ran = await evaluate(`window.requestAnimationFrame = window.__raf; delete window.simManager._compile; window.__ran.join() + ' ' + window.simManager.state`);
+    if (ran !== 'mega idle') throw new Error(`Play compiled for: ${ran}`);
+    await evaluate(`window.impulse.ai.verify = window.__verify; window.impulse.shell.newChat()`);
   });
 
   await step('dialogs are accessible', async () => {

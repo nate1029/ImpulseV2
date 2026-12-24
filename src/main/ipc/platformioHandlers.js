@@ -22,14 +22,6 @@ function register(ipcMain, { arduinoService }) {
     if (!root || !allowed(root)) return null;
     return pio.info(root);
   });
-
-  ipcMain.handle('platformio:select-env', async (event, root, env) => {
-    if (!allowed(root) || projectRoot(root) !== root || typeof env !== 'string' || !env) return null;
-    const info = await pio.info(root);
-    if (!info.envs.some(e => e.name === env)) return info;
-    pio.select(root, env);
-    return pio.info(root);
-  });
 }
 
 module.exports = { register };

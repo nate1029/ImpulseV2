@@ -79,32 +79,6 @@ class SimpleMemory {
       .substring(0, 16);
   }
 
-  async recordError(errorMessage, errorType = null, context = null) {
-    await this.ensureLoaded();
-    
-    const signature = this.generateSignature(errorMessage);
-    const existing = this.memory.errors.find(e => e.signature === signature);
-    
-    if (existing) {
-      existing.count++;
-      existing.lastSeen = new Date().toISOString();
-    } else {
-      this.memory.errors.push({
-        id: Date.now().toString(),
-        signature,
-        message: errorMessage,
-        type: errorType,
-        context,
-        count: 1,
-        firstSeen: new Date().toISOString(),
-        lastSeen: new Date().toISOString()
-      });
-    }
-    
-    await this.save();
-    return signature;
-  }
-
   async searchSimilarErrors(query, limit = 10) {
     await this.ensureLoaded();
     

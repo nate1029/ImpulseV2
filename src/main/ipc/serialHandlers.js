@@ -59,15 +59,6 @@ function register(ipcMain, ctx) {
     serialMonitor.clearLines();
     return { success: true };
   }));
-
-  ipcMain.handle('serial:list-ports', withDebugLog('serial:list-ports', async () => {
-    try {
-      const ports = await serialMonitor.listPorts();
-      return { success: true, data: ports ?? [] };
-    } catch (error) {
-      return { success: false, error: error?.message ?? 'Failed to list ports' };
-    }
-  }));
 }
 
 module.exports = { register };

@@ -85,6 +85,7 @@ More: [ARCHITECTURE.md](../ARCHITECTURE.md) (how the code works),
 | The Supabase project | the four database and `SUPABASE_` values on Render and in `cloud/.env`; the callback address at Google and GitHub |
 | A key or password | Render and `cloud/.env`; then revoke the old one |
 | Where releases live | `build.publish` in `package.json`; `PRIVACY.md`, then `npm run privacy` in `cloud/`; the website's downloads |
+| The board packages new computers get | `version` in `src/main/services/toolchain.js`, then `npm run knowledge:recipes` and an ESP32 run in the simulator |
 | Database tables | a new file in `cloud/migrations/`, never an edit to an old one, with row level security on |
 
 A push to `main` **also deploys the cloud** on Render. If a deploy fails, the
@@ -105,9 +106,13 @@ address. The old one keeps running until the new one is checked.
 ## 6. Next
 
 1. Finish the move above, **before** releasing: the address is inside the app.
-2. A real AI request in the app ("blink an LED on Arduino Uno"): none so far.
-3. Release 2.0.0-beta.3: push the tag, let GitHub build, test on Windows and on
-   a Mac, publish. The GitHub build and the Mac app have never run.
+2. Try a build on an ESP32 again in the app with the real AI, then an upload to
+   the board. The first real request (an ESP32-S3 with an MPU6050) worked, but
+   was simulated on an Uno; fixed since.
+3. Release 2.0.0-beta.3: push the tag, let GitHub build, install it on a second
+   Windows computer and on a Mac, publish. The GitHub build and the Mac app have
+   never run; the Windows app was run on 2026-12-24 with empty folders and no
+   Arduino tools, but on the computer that built it.
 4. The partner points the website's downloads and links at the new release and
    the new cloud address.
 5. Decide where problem reports go: the app, `PRIVACY.md`, `SECURITY.md` and
@@ -128,12 +133,22 @@ address. The old one keeps running until the new one is checked.
 | 2026-12 | No online payments; a contact button for credits | no payment provider yet |
 | 2026-12 | Website and cloud meet only through links | two people can work without breaking each other |
 | 2026-12 | Releases come from `nate1029/ImpulseV2` | no publishing rights on the partner's repository |
+| 2026-12 | While Impulse works, one changing status line; errors it is still fixing are not shown. A final failure, or anything the person must do, always is | less noise, still honest |
+| 2026-12 | The Windows installer carries arduino-cli and the ESP32 emulator; board packages (about 2 GB to download, 7 GB on the disk) are installed at the first start, in the versions we checked | nothing to install by hand, without an enormous installer |
+| 2026-12 | The simulator always follows the chosen board | checking on another board breaks good code |
 | 2026-12 | The cloud moves to the Impulse Gmail | the project's accounts in one place |
 
 ## 8. What was done
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-24** Plug and play on Windows: tools inside the installer, boards set
+  up at the first start. A small bar instead of the large part box in the
+  simulator. ESP32 simulations share one compiled core. The hidden IDE page and
+  everything only it used removed (about 15,000 lines).
+- **2026-12-24** The simulator follows the chosen board (an ESP32 was simulated
+  as an Uno); the ESP32 emulator installs on Windows 10; one status line instead of a list of steps; errors that Impulse is
+  still fixing are no longer shown.
 - **2026-12-24** Version 2.0.0-beta.3 prepared: Windows installer built and the
   packaged app checked; GitHub set up to build all installers; a Windows-only
   package that blocked Mac installs removed. This record started.

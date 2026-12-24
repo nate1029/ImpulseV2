@@ -8,13 +8,13 @@
 import { F_CPU } from './avr-runner.js';
 import { createRunner, runnerFamily, programOf } from './runners.js';
 import { CircuitEngine, staticTopology } from './engine.js';
-import { CircuitCanvas } from './canvas.js';
+import { CircuitCanvas, drawn } from './canvas.js';
 import { PARTS, partDef } from './parts/catalog.js';
 import { BOARDS, BOARD_ORDER, boardByTag, boardForFqbn, compileTarget, simulationTarget, boardPinNumber, boardPowerPin, pinLabel, simulatedBoardsText, registerBoardChip } from './boards.js';
 import { circuitChecks } from './checks.js';
 import { toDiagram, fromDiagram, hintsToPoints, remapBoardWires } from './diagram.js';
 import { partFor } from './prompt-parts.js';
-import { validateCircuit, layoutCircuit, catalogText } from './circuit-ai.js';
+import { validateCircuit, layoutCircuit, catalogText, boardText } from './circuit-ai.js';
 import { LogicAnalyzer } from './logic-analyzer.js';
 import { PartPicker } from './ui/picker.js';
 import { Inspector } from './ui/inspector.js';
@@ -23,7 +23,7 @@ import { exampleDiagram, EXAMPLES } from './examples.js';
 import { h, icon, iconSvg, mod } from './ui/dom.js';
 import { isMuted, setMuted, onMuteChange } from './audio.js';
 import { confirmDialog } from '../dialog.js';
-import { detectBaud } from '../compare.js';
+import { detectBaud } from './soft-uart.js';
 import { readDebugInfo } from './dwarf.js';
 import { Debugger, inDirs } from './debugger.js';
 import { DebugPane } from './ui/debug-pane.js';
@@ -206,6 +206,7 @@ export class SimulationManager {
       onAttr: (part, key, value) => this._setAttr(part, key, value),
       onControl: (part, key, value) => this._setControl(part, key, value),
       onAction: (name) => this._selectionAction(name),
+      onToggle: () => this._revealSelection(this.canvas.selection),
       connectionsOf: (part, pin) => this._connectionsOf(part, pin),
       libraries: () => this._installedLibraries(),
       installLibrary: (name) => this._installLibrary(name),
@@ -359,7 +360,7 @@ export class SimulationManager {
    * ESP32 boards: ask the installed core which chip a board is built on (a
    * board newer than Impulse's table), then check the toolbar board again.
    */
-  _learnBoardChip(fqbn) {
+  _learnBoardChip(fqbn, follow) {
     if (!/^(esp32|arduino):esp32:/.test(fqbn)) return;
     const base = fqbn.split(':').slice(0, 3).join(':');
     this._learnedChips ??= new Set();
@@ -369,12 +370,33 @@ export class SimulationManager {
       if (!mcu) return;
       const before = boardForFqbn(fqbn)?.id;
       registerBoardChip(base, mcu);
-      if (boardForFqbn(fqbn)?.id !== before && window.state?.selectedBoard === fqbn) this._checkToolbarBoard();
+      if (boardForFqbn(fqbn)?.id !== before && window.state?.selectedBoard === fqbn) this._checkToolbarBoard({ follow });
     }).catch(() => {});
   }
 
-  /** Hint when the upload board (toolbar) differs from the simulated one. */
-  _checkToolbarBoard() {
+  /** Resolves when no circuit is being opened and no board swapped (opening one can queue the other). */
+  async _settled() {
+    let last;
+    do { last = this._opening; await last; } while (last !== this._opening);
+  }
+
+  /** Put the board chosen for upload on the canvas, its wires moved to the matching pins. */
+  async followBoard() {
+    // A PlatformIO project's environment names its board, not the board menu.
+    const target = window.state?.pio ? null : boardForFqbn(window.state?.selectedBoard);
+    if (!target || target.id === this.board.id) return;
+    const wired = this.canvas.wires.length > 0;
+    await this.setBoard(target.id, { quiet: !wired });
+    if (wired) this._rewire = true;
+  }
+
+  /**
+   * The simulated board against the upload board (toolbar). `follow`: the
+   * person just chose that board or plugged it in, so the simulator changes to
+   * it. Otherwise (a saved circuit opened, a board picked in the simulator) a
+   * hint offers it.
+   */
+  _checkToolbarBoard({ follow = false } = {}) {
     const pio = window.state?.pio;
     if (pio && this.sketchPath && diagramFolder(this.sketchPath) === pio.root) {
       // A PlatformIO project: its environment names the board, not the board menu.
@@ -384,9 +406,18 @@ export class SimulationManager {
       return;
     }
     const fqbn = window.state?.selectedBoard;
-    if (!fqbn || this._noticeDismissed === fqbn) { this.notice.hidden = true; return; }
-    this._learnBoardChip(fqbn);
+    if (!fqbn) { this.notice.hidden = true; return; }
+    this._learnBoardChip(fqbn, follow);
+    // Its core takes minutes to compile once: start now, not with the first sketch.
+    if (/^(esp32|arduino):esp32:/.test(fqbn)) window.electronAPI?.esp32sim?.warm?.(fqbn);
     const target = boardForFqbn(fqbn);
+    if (target && target.id !== this.board.id && (follow || this.canvas.parts.length <= 1)) {
+      this.notice.hidden = true;
+      // In line with a circuit that is still opening; showParts and wireFromCode wait for both.
+      this._opening = Promise.resolve(this._opening).then(() => this.followBoard()).catch((e) => console.error('Could not change the board', e));
+      return;
+    }
+    if (this._noticeDismissed === fqbn) { this.notice.hidden = true; return; }
     const name = window.state?.boards?.find?.(b => b.fqbn === fqbn)?.name || fqbn;
     this.notice.innerHTML = '';
     const dismiss = h('button', { type: 'button', class: 'sim-icon-btn', 'aria-label': 'Dismiss' }, icon('close', 13));
@@ -401,12 +432,6 @@ export class SimulationManager {
       if (!note) { this.notice.hidden = true; return; }
       this.notice.append(icon('chip', 15), h('span', {}, `${name} ${note}.`), dismiss);
       this.notice.hidden = false;
-      return;
-    }
-    const onlyBoard = this.canvas.parts.length <= 1;
-    if (onlyBoard) {
-      this.setBoard(target.id, { quiet: true });
-      this.notice.hidden = true;
       return;
     }
     const sw = h('button', { type: 'button', class: 'sim-btn small' }, `Simulate on ${target.short}`);
@@ -429,7 +454,7 @@ export class SimulationManager {
    * @returns {Promise<{ board: string, placed: string[], notSimulated: string[] }>}
    */
   async showParts({ board = null, parts = [], guess = false, rewire = false } = {}) {
-    await this._opening;
+    await this._settled();
     if (rewire) this._rewire = true;
     this.building = true;
     const notSimulated = [];
@@ -493,6 +518,9 @@ export class SimulationManager {
    */
   async wireFromCode() {
     this.building = false;
+    // The sketch was written for the chosen board: wire and check it on that one.
+    await this._settled();
+    await this.followBoard();
     const wired = this.canvas.wires.length > 0;
     const needed = wired ? this._rewire && this._changedBy !== 'user' : this.canvas.parts.length > 1;
     this._rewire = false;
@@ -500,7 +528,7 @@ export class SimulationManager {
       this._updateEmpty();
       return false;
     }
-    return this.buildCircuitFromCode();
+    return this.buildCircuitFromCode({ quiet: true });
   }
 
   // ── Parts and selection ──────────────────────────────────────────────────
@@ -532,7 +560,7 @@ export class SimulationManager {
   fit() {
     const insets = {};
     if (!this.empty.hidden) insets.bottom = this.empty.offsetHeight + 76;
-    if (!this.inspector.el.hidden) insets.right = this.inspector.el.offsetWidth + 24;
+    if (this.inspector.open && !this.inspector.el.hidden) insets.right = this.inspector.el.offsetWidth + 24;
     this._needsFit = !this.canvas.zoomFit(insets);
   }
 
@@ -650,14 +678,9 @@ export class SimulationManager {
   async _installedLibraries() {
     // Short-lived: libraries can also be installed from the Library Manager.
     if (this._libCache && Date.now() - this._libCacheAt < 20000) return this._libCache;
-    const res = await window.electronAPI?.lib?.list?.().catch(() => null);
+    const res = await window.electronAPI?.libraries?.installed?.().catch(() => null);
     if (!res?.success) return new Set(); // not cached: retry on the next call
-    const list = res.data?.installed_libraries || [];
-    const names = new Set();
-    for (const l of Array.isArray(list) ? list : []) {
-      const name = l?.library?.name || l?.name;
-      if (name) names.add(String(name).toLowerCase());
-    }
+    const names = new Set((res.data || []).map((l) => String(l.name).toLowerCase()));
     this._libCache = names;
     this._libCacheAt = Date.now();
     return names;
@@ -727,7 +750,7 @@ export class SimulationManager {
     let text = '';
     if (parts.length === 1 && items.length === 1) {
       const p = parts[0];
-      text = `${partDef(p.type)?.label || p.type} ${p.id} selected. Its settings are in the inspector.`;
+      text = `${partDef(p.type)?.label || p.type} ${p.id} selected. Its bar has rotate, duplicate, delete and settings.`;
     } else if (items.length === 1) {
       text = 'Wire selected.';
     } else if (items.length > 1) {
@@ -1006,7 +1029,7 @@ export class SimulationManager {
       await this.canvas.load(model, hintsToPoints);
     } else {
       this.canvas.addPart('wokwi-arduino-uno', 0, 160);
-      await new Promise(r => requestAnimationFrame(r));
+      await drawn();
     }
     this._loading = false;
     this._resetHistory();
@@ -1015,7 +1038,7 @@ export class SimulationManager {
     requestAnimationFrame(() => this.fit());
 
     window.addEventListener('impulse:sketch-changed', (e) => this.setSketch(e.detail?.sketch || null));
-    window.addEventListener('impulse:board-changed', () => this._checkToolbarBoard());
+    window.addEventListener('impulse:board-changed', () => this._checkToolbarBoard({ follow: true }));
     if (window.state?.currentSketch) this.setSketch(window.state.currentSketch);
     this._checkToolbarBoard();
   }
@@ -1242,6 +1265,10 @@ export class SimulationManager {
     }
     this._systemLine(`Compiling for ${board.label}…`, 'info');
     const result = await this._compile(sketchPath, board);
+    if (this.board !== board) { // changed while compiling
+      this._setState('idle');
+      return this.run();
+    }
     if (!result.success) {
       this._compileFailed(result);
       return;
@@ -1260,7 +1287,11 @@ export class SimulationManager {
       this.toast('Save your sketch first, or open an example.', 'info');
       return null;
     }
+    // Play pressed right after choosing a board: run on that board, not the one being replaced.
+    this._setState('compiling');
+    await this._settled();
     if (!this.boardPart) {
+      this._setState('idle');
       this.toast('Add a board before running.', 'warn');
       return null;
     }
@@ -1277,8 +1308,6 @@ export class SimulationManager {
     this._setState('idle');
     this._systemLine('Compilation failed:', 'error');
     this._appendRaw(`${(result.error || 'unknown error').trim()}\n`);
-    const consoleEl = document.getElementById('consoleOutput');
-    if (consoleEl) consoleEl.appendChild(h('div', { class: 'console-error' }, result.error || 'Compilation failed'));
   }
 
   /** The board's runner (avr8js or rp2040js), swapped in when the chip family changes. */
@@ -1573,8 +1602,8 @@ export class SimulationManager {
   }
 
   /**
-   * ESP32 boards run in Espressif's QEMU: ask to download it the first time
-   * (on macOS it ships with Impulse). True when it's ready.
+   * ESP32 boards run in Espressif's QEMU. It ships with Impulse on Windows and
+   * macOS; elsewhere it is downloaded the first time. True when it's ready.
    */
   async _ensureEmulator(board) {
     const api = window.electronAPI?.esp32sim;
@@ -1588,10 +1617,6 @@ export class SimulationManager {
       return false;
     }
     const name = chip === 'esp32c3' ? 'the ESP32-C3 emulator' : 'the ESP32 emulator';
-    const ok = await confirmDialog(`Install ${name}?`,
-      `ESP32 boards run in Espressif's QEMU, the emulator Espressif uses to test ESP-IDF: a one-time download of about ${status.data.sizeMB} MB from Espressif's GitHub releases, checked against its published checksum.`,
-      { confirmLabel: 'Install' });
-    if (!ok) return false;
     const text = h('span', { role: 'status' }, `Installing ${name}…`);
     this.notice.replaceChildren(icon('download', 15), text);
     this.notice.hidden = false;
@@ -1603,6 +1628,7 @@ export class SimulationManager {
     this.notice.hidden = true;
     if (!res?.success) {
       this._systemLine(`Could not install ${name}: ${res?.error || 'unknown error'}`, 'error');
+      this.toast('ESP32 boards can\'t be simulated on this computer yet. You can still upload to your board.', 'warn');
       return false;
     }
     this._systemLine(`Installed ${name}.`, 'success');
@@ -1615,7 +1641,7 @@ export class SimulationManager {
     if (!info?.success) return false;
     if (info.data.installed) return true;
     const { label, size } = info.data;
-    const ok = await confirmDialog(`Install ${label}?`,
+    const ok = key === 'esp32' || await confirmDialog(`Install ${label}?`,
       `Compiling for the ${board.label} needs ${label}: a one-time download of ${size}. Impulse installs it with arduino-cli, as Arduino IDE's Boards Manager does.`,
       { confirmLabel: 'Install' });
     if (!ok) return false;
@@ -1825,7 +1851,8 @@ export class SimulationManager {
 
   // ── AI circuit builder ───────────────────────────────────────────────────
 
-  async buildCircuitFromCode() {
+  /** @param {{ quiet?: boolean }} [opts]  quiet: a build in chat, where a failure stays in the simulator's console */
+  async buildCircuitFromCode({ quiet = false } = {}) {
     const { state } = window;
     let code = state?.editor?.getValue?.() || '';
     // Another file of the sketch is in front: the wiring follows the .ino.
@@ -1839,11 +1866,12 @@ export class SimulationManager {
     }
     if (this._wiring) return false;
     this._wiring = true;
+    const board = this.board;
     this._systemLine('AI is reading your sketch and wiring the circuit…', 'info');
     let result;
     try {
       result = await window.electronAPI.ai.generateCircuit(code, {
-        board: this.board.id,
+        board: boardText(board),
         catalog: catalogText(),
         parts: this.canvas.parts.filter((p) => !partDef(p.type)?.board).map((p) => `${p.id}: ${p.type}`),
       });
@@ -1853,17 +1881,19 @@ export class SimulationManager {
     this._wiring = false;
     if (!result?.success) {
       this._systemLine(`AI circuit builder: ${result?.error || 'failed'}`, 'error');
-      this.toast(result?.error || 'The AI could not build the circuit.', 'error');
+      if (!quiet) this.toast(result?.error || 'The AI could not build the circuit.', 'error');
       return false;
     }
     const check = validateCircuit(result.circuit);
     if (!check.ok) {
       this._systemLine('The generated circuit failed validation, so nothing was changed:', 'error');
       check.errors.slice(0, 8).forEach(e => this._systemLine(`  ✗ ${e}`, 'error'));
-      this.toast('The AI produced an invalid circuit. Try again.', 'error');
+      if (!quiet) this.toast('The circuit could not be drawn this time. Try again.', 'error');
       return false;
     }
     await this._applyModel(layoutCircuit(check.circuit), { by: 'ai' });
+    // The wiring never changes which board is simulated.
+    await this.setBoard(board.id, { quiet: true });
     check.warnings.forEach(w => this._systemLine(`AI circuit builder: ${w}`, 'warn'));
     this._systemLine(`Placed ${check.circuit.parts.length} parts with ${check.circuit.wires.length} wires. Press ▶ to simulate (${mod}Z undoes).`, 'success');
     return true;

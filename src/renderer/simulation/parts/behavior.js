@@ -69,12 +69,6 @@ export class PartContext {
     return p === null ? null : this.runner.pinState(p);
   }
 
-  /** True when the Arduino pin on this net is an output driven HIGH. */
-  mcuHigh(pin) {
-    const p = this.mcuPin(pin);
-    return p !== null && this.runner.getPinState(p);
-  }
-
   /** Drive a digital output pin of this part (null releases it). */
   drive(pin, level, ohms = 0) {
     this.engine.setDriver(this.node(pin), level === null || level === undefined ? null : { volts: level ? 5 : 0, ohms });

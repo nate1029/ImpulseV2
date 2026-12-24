@@ -77,6 +77,11 @@ jobs:
         if: runner.os == 'macOS'
         run: node scripts/qemu-mac-pack.mjs all
 
+      # arduino-cli and the ESP32 emulators ship inside the Windows app.
+      - name: Bundle the tools (Windows)
+        if: runner.os == 'Windows'
+        run: node scripts/pack-tools.mjs
+
       # Signing and notarization happen only when the secrets exist; without
       # them the installers are built unsigned (see docs/BUILD_AND_SIGN.md).
       - name: Build installers and upload them to the draft release

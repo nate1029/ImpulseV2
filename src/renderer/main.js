@@ -21,7 +21,6 @@ import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import './simulation/simulation.css';
 import './design-system.css';
-import './morph-orb/morph-orb.css';
 
 // --- CodeMirror JS (bundled locally, no CDN) ---
 import CodeMirror from 'codemirror';
@@ -45,10 +44,8 @@ window.CodeMirror = CodeMirror;
 // --- Application scripts (side-effect imports) ---
 import './notifications.js';
 import './tooltips.js';
-import './validation.js';
 import './accessibility.js';
 import './renderer.js';
-import './ui-shell.js';
 import { startChatMode } from './vibe/index.js';
 
 /**
@@ -93,8 +90,8 @@ function showStartError(err) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    if (typeof window.electronAPI === 'undefined' || !document.querySelector('.app-container')) return;
     try {
+        if (typeof window.electronAPI === 'undefined') throw new Error('The window loaded without its connection to the app. Start Impulse again.');
         assertImpulseReady();
         startChatMode().catch(showStartError);
     } catch (err) {

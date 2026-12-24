@@ -31,10 +31,4 @@ function boundedOutput(text, max = 2500) {
   return retainText(text, { max }).text;
 }
 
-/** The last `n` lines of a text (serial, upload tails). */
-function lastLines(text, n = 40) {
-  const lines = String(text ?? '').split('\n');
-  return lines.slice(Math.max(0, lines.length - n)).join('\n');
-}
-
-module.exports = { retainText, boundedOutput, lastLines };
+module.exports = { retainText, boundedOutput, };

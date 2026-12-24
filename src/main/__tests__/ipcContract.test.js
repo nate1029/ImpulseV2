@@ -43,4 +43,18 @@ describe('IPC contract', () => {
   it('the generic notification listener only accepts notification channels', () => {
     expect(preload).toMatch(/channel\.startsWith\('notification:'\)/);
   });
+
+  it('every electronAPI call in the window exists in the preload', () => {
+    let api;
+    jest.isolateModules(() => {
+      jest.doMock('electron', () => ({ contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'electronAPI') api = value; } }, ipcRenderer: {}, webUtils: {} }), { virtual: true });
+      require('../preload');
+    });
+    const root = path.join(__dirname, '../../renderer');
+    const files = fs.readdirSync(root, { recursive: true }).map(String).filter((f) => f.endsWith('.js') && !f.includes('__tests__'));
+    const missing = files.flatMap((f) => [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/(?:electronAPI|\bapi\(\))\??\.(\w+)(?:\??\.(\w+))?/g)]
+      .filter(([, group, method]) => !(group in api) || (method && !(method in api[group])))
+      .map(([call]) => `${f}: ${call}`));
+    expect(missing).toEqual([]);
+  });
 });

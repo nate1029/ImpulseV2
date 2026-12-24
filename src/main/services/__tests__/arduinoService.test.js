@@ -67,30 +67,6 @@ describe('ArduinoService', () => {
   });
 
   // ===== Output Parsing =====
-  describe('parseCompileOutput', () => {
-    it('should detect successful compilation', () => {
-      const stdout = 'Sketch uses 2048 bytes (6%) of program storage space. Maximum is 32256 bytes.';
-      const result = service.parseCompileOutput(stdout, '');
-      expect(result.success).toBe(true);
-      expect(result.programSize).toBe(2048);
-      expect(result.usagePercent).toBe(6);
-    });
-
-    it('should detect compilation errors', () => {
-      const stderr = "sketch.ino:5:1: error: 'foo' was not declared in this scope";
-      const result = service.parseCompileOutput('', stderr);
-      expect(result.success).toBe(false);
-      expect(result.errors.length).toBeGreaterThan(0);
-    });
-
-    it('should collect warnings', () => {
-      const stdout = 'Sketch uses 2048 bytes (6%) of program storage space.\n';
-      const stderr = 'warning: unused variable x';
-      const result = service.parseCompileOutput(stdout, stderr);
-      expect(result.warnings.length).toBeGreaterThan(0);
-    });
-  });
-
   describe('waiting for a port that comes and goes', () => {
     const jobOf = () => { const lines = []; return { lines, line: (l) => lines.push(l), stage: () => {} }; };
 
@@ -121,32 +97,6 @@ describe('ArduinoService', () => {
       const job = jobOf();
       expect(await service._waitForPort('/dev/cu.usbmodem1101', job, { maxMs: 60, everyMs: 10 })).toBe(false);
       expect(job.lines).toHaveLength(1);
-    });
-  });
-
-  describe('parseUploadOutput', () => {
-    it('should detect successful AVR upload', () => {
-      const stderr = 'avrdude done. Thank you.';
-      const result = service.parseUploadOutput('', stderr);
-      expect(result.success).toBe(true);
-    });
-
-    it('should detect successful ESP32 upload', () => {
-      const stderr = 'Hard resetting via RTS pin...';
-      const result = service.parseUploadOutput('', stderr);
-      expect(result.success).toBe(true);
-    });
-
-    it('should detect upload timeout', () => {
-      const stderr = 'error: timeout waiting for device';
-      const result = service.parseUploadOutput('', stderr);
-      expect(result.errors.length).toBeGreaterThan(0);
-    });
-
-    it('should detect permission denied', () => {
-      const stderr = 'error: permission denied on COM3';
-      const result = service.parseUploadOutput('', stderr);
-      expect(result.errors.length).toBeGreaterThan(0);
     });
   });
 
@@ -586,58 +536,6 @@ describe('ArduinoService', () => {
       expect(svc.runCommand).toHaveBeenCalledWith(
         expect.arrayContaining(['board', 'details', '-b', 'esp32:esp32:esp32', '--format', 'json'])
       );
-    });
-
-    it('listProgrammers: daemon reply maps programmers', async () => {
-      const { svc } = makeSvc({
-        BoardDetails: { programmers: [{ id: 'usbtinyisp', name: 'USBtinyISP' }], config_options: [] },
-      });
-      svc.runCommand = jest.fn();
-      const pgms = await svc.listProgrammers('arduino:avr:uno');
-      expect(pgms).toEqual([{ id: 'usbtinyisp', name: 'USBtinyISP' }]);
-      expect(svc.runCommand).not.toHaveBeenCalled();
-    });
-
-    it('libList: daemon reply is mapped; category defaults to Uncategorized', async () => {
-      const { svc } = makeSvc({
-        LibraryList: {
-          installed_libraries: [{
-            library: { name: 'DHT sensor library', version: '1.4.4', install_dir: '/libs/DHT' },
-          }],
-        },
-      });
-      svc.runCommand = jest.fn();
-      const result = await svc.libList();
-      expect(result.installed_libraries[0]).toMatchObject({
-        name: 'DHT sensor library',
-        version: '1.4.4',
-        install_dir: '/libs/DHT',
-        category: 'Uncategorized',
-      });
-      expect(svc.runCommand).not.toHaveBeenCalled();
-    });
-
-    it('coreList from daemon: only platforms with installed_version returned', async () => {
-      const { svc } = makeSvc({
-        PlatformSearch: {
-          search_output: [
-            { metadata: { id: 'arduino:avr' }, installed_version: '1.8.6', releases: { '1.8.6': { name: 'Arduino AVR Boards' } } },
-            { metadata: { id: 'esp32:esp32' }, installed_version: '', releases: {} },
-          ],
-        },
-      });
-      const cores = await svc.coreList();
-      expect(cores).toEqual([{ id: 'arduino:avr', name: 'Arduino AVR Boards', installed: '1.8.6' }]);
-    });
-
-    it('coreList fallback with arduino-cli 1.x JSON', async () => {
-      const { svc } = makeSvc({}); // PlatformSearch rejects
-      svc.runCommand = jest.fn().mockResolvedValue({
-        success: true,
-        stdout: JSON.stringify({ platforms: [{ id: 'arduino:avr', installed_version: '1.8.6', releases: { '1.8.6': { name: 'Arduino AVR Boards' } } }] }),
-      });
-      const cores = await svc.coreList();
-      expect(cores).toEqual([{ id: 'arduino:avr', name: 'Arduino AVR Boards', installed: '1.8.6' }]);
     });
 
     it('listBoards with daemon reply: returns those boards; listBoardsWithSpawn not called', async () => {

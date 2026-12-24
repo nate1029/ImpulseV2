@@ -4,7 +4,7 @@ const path = require('path');
 const { simBuildPlan, copySketch, Esp32SimBuilder, WRAPPED, BRIDGE_FILE } = require('../build');
 const { buildFlashImage, flashBytes } = require('../image');
 const { qemuArgs, Esp32Session } = require('../session');
-const { qemuAsset, QemuManager } = require('../qemu');
+const { qemuAsset, unpackTarXz, QemuManager } = require('../qemu');
 const { Esp32Simulator, localBridge } = require('..');
 
 const props = (extra) => ({ 'runtime.platform.path': '/cores/esp32', 'build.flash_size': '4MB', ...extra });
@@ -122,6 +122,23 @@ describe('ESP32 emulator', () => {
     expect(qemuAsset('riscv32', 'win32', 'x64').sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(qemuAsset('xtensa', 'linux', 'arm64').name).toContain('aarch64-linux-gnu');
     expect(qemuAsset('xtensa', 'win32', 'arm64')).toBeNull();
+  });
+
+  it('unpacks a .tar.xz without the computer having xz', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impulse-xz-'));
+    try {
+      // A tar holding qemu/bin/hello.txt, compressed with xz.
+      const archive = path.join(dir, 'a.tar.xz');
+      fs.writeFileSync(archive, Buffer.from('/Td6WFoAAAFpIt42AgAhARYAAAB0L+Wj4Cf/AG9dADiZSf9PnqJ2Mag8Ym2HGBMwSKy4u8hZAV4XZHYwtH1ycromiZ6CPRkG6WcKniwX1bfhwYdnfTAOux2n' +
+      '74s3KOwaLhyzZs4EaDJUaiw5rdf2sKFcdFZ/uxV4NeAaW2YBI3YZZ0hYE7IdPrPxQ4sAAAAAIIbDoQABhwGAUAAAhkFlfD4wDYsCAAAAAAFZWg==', 'base64'));
+      await unpackTarXz(archive, dir);
+      expect(fs.readFileSync(path.join(dir, 'qemu', 'bin', 'hello.txt'), 'utf8')).toBe('emulator\n');
+      expect(fs.readdirSync(dir)).toEqual(['qemu']);
+      fs.writeFileSync(archive, 'not an archive');
+      await expect(unpackTarXz(archive, dir)).rejects.toThrow();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('finds an emulator bundled with the app before a downloaded one', () => {

@@ -101,6 +101,16 @@ describe('ArduinoService build jobs', () => {
     expect(events[events.length - 1]).toMatchObject({ phase: 'done', ok: true, kind: 'compile' });
   });
 
+  it('waits for the ESP32 boards when they are still being installed, then builds', async () => {
+    let installed = false;
+    service.installEsp32 = jest.fn(async () => { installed = true; });
+    spawn.mockImplementation((cmd, args) => fakeProcess(args[0] !== 'compile' ? [['exit', 0]] : installed ? UNO_OK
+      : [['err', "Error during build: Platform 'esp32:esp32' not found: platform not installed\n"], ['exit', 1]]));
+    const result = await service.compile(sketch, 'esp32:esp32:esp32s3');
+    expect(result.success).toBe(true);
+    expect(service.installEsp32).toHaveBeenCalledTimes(1);
+  });
+
   it('names a sketch that is too big, with the numbers, instead of a bare exit code', async () => {
     spawn.mockImplementationOnce(() => fakeProcess(UNO_TOO_BIG));
     const result = await service.compile(sketch, 'arduino:avr:uno');

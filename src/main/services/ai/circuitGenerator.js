@@ -6,12 +6,6 @@
  * @module main/services/ai/circuitGenerator
  */
 
-const BOARD_NOTES = {
-  uno: 'Arduino Uno (type "wokwi-arduino-uno", id "uno"). Pins "0".."13", "A0".."A5", power "5V", "3.3V", "VIN", grounds "GND.1", "GND.2", "GND.3". PWM: 3, 5, 6, 9, 10, 11. I2C: SDA = "A4", SCL = "A5". SPI: SS 10, MOSI 11, MISO 12, SCK 13. Interrupts: 2, 3.',
-  nano: 'Arduino Nano (type "wokwi-arduino-nano", id "nano"). Pins "0".."13", "A0".."A7" (A6/A7 analog only), power "5V", "3.3V", "VIN", grounds "GND.1", "GND.2". PWM: 3, 5, 6, 9, 10, 11. I2C: SDA = "A4", SCL = "A5". SPI: SS 10, MOSI 11, MISO 12, SCK 13.',
-  mega: 'Arduino Mega 2560 (type "wokwi-arduino-mega", id "mega"). Pins "0".."53", "A0".."A15", power "5V", "3.3V", "VIN", grounds "GND.1".."GND.5". PWM: 2-13, 44-46. I2C: SDA = "20", SCL = "21". SPI: SS 53, MOSI 51, MISO 50, SCK 52. Serial1 18/19, Serial2 16/17, Serial3 14/15. Interrupts: 2, 3, 18, 19, 20, 21.',
-};
-
 const FALLBACK_CATALOG = `wokwi-led — LED. attrs {"color": "red"}. Pins: A (anode), C (cathode).
 wokwi-resistor — attrs {"value": "220"}. Pins: 1, 2.
 wokwi-pushbutton — Pins: 1.l, 1.r (side 1), 2.l, 2.r (side 2). Pressing joins side 1 to side 2.
@@ -30,7 +24,8 @@ The circuit must be electrically correct: if a human wired the real parts exactl
 as you output and flashed the same sketch, it would work identically.
 
 BOARD
-${BOARD_NOTES[board] || BOARD_NOTES.uno}
+${board}
+Use this board and no other, whatever the sketch or its comments mention.
 
 AVAILABLE PARTS (use these exact "type" strings and pin names, nothing else):
 ${catalog || FALLBACK_CATALOG}
@@ -38,16 +33,16 @@ ${catalog || FALLBACK_CATALOG}
 WIRING RULES (mandatory — real-hardware correctness):
 1. Read the sketch's pin constants/defines carefully. Wire each component to the EXACT pin number used in the code.
 2. Every discrete LED needs a series resistor: board:<pin> → resistor:1, resistor:2 → led:A, led:C → board:GND.x. Value "220".
-3. Pushbutton with INPUT_PULLUP: one side to the digital pin, the other side to GND. With plain INPUT: other side to 5V plus a 10k resistor from the pin to GND.
-4. Analog parts (potentiometer, sensors with analog outputs): signal → the analog pin the code reads, power from 5V, ground to GND.
-5. Servo: PWM → the attach() pin, V+ → 5V, GND → GND.
+3. Pushbutton with INPUT_PULLUP: one side to the digital pin, the other side to GND. With plain INPUT: other side to the board's logic voltage plus a 10k resistor from the pin to GND.
+4. Analog parts (potentiometer, sensors with analog outputs): signal → the analog pin the code reads, power from the board's logic voltage, ground to GND.
+5. Servo: PWM → the attach() pin, V+ → the board's 5 V supply pin (5V, VIN or VBUS), GND → GND.
 6. I2C devices: SDA/SCL (or DATA/CLK on the OLED) to the board's I2C pins listed above, power and ground too.
 7. SPI devices: MOSI/MISO/SCK to the board's SPI pins; CS/DC/RST to the pins the code uses.
 8. Motors are driven through a driver (L293D, A4988, relay module or transistor), never straight from a pin.
 9. Use the part whose library the sketch includes (e.g. LiquidCrystal_I2C → I2C LCD with matching address attr, Adafruit_SSD1306 → OLED, Adafruit_NeoPixel → NeoPixel parts with the right pixel count, Keypad → keypad).
 10. Spread ground connections across the board's GND pins to keep wiring readable.
 11. Only include parts the sketch actually uses. Do not invent extra components.
-12. If the sketch only blinks LED_BUILTIN with no other hardware, still add an LED + resistor on pin 13 so the user sees a component.
+12. If the sketch only blinks LED_BUILTIN with no other hardware, still add an LED + resistor on the LED_BUILTIN pin (when the header has it) so the user sees a component.
 
 OUTPUT FORMAT — respond with ONLY this JSON, no markdown fences, no commentary:
 {
@@ -57,9 +52,9 @@ OUTPUT FORMAT — respond with ONLY this JSON, no markdown fences, no commentary
     {"type": "wokwi-resistor", "id": "r1", "attrs": {"value": "220"}}
   ],
   "connections": [
-    ["<board id>:13", "r1:1"],
+    ["<board id>:<pin>", "r1:1"],
     ["r1:2", "led1:A"],
-    ["led1:C", "<board id>:GND.1"]
+    ["led1:C", "<board id>:<ground pin>"]
   ]
 }
 ids: short lowercase (led1, btn1, r1, pot1, servo1, lcd1). Every connection endpoint is "<id>:<pin>".`;
@@ -69,10 +64,10 @@ ids: short lowercase (led1, btn1, r1, pot1, servo1, lcd1). Every connection endp
  * Generate a circuit spec for the given sketch using the active AI provider.
  * @param {import('./agent')} aiAgent
  * @param {string} sketchCode
- * @param {{ board?: string, catalog?: string, parts?: string[] }} [options]  parts: "id: type" already on the canvas
+ * @param {{ board: string, catalog?: string, parts?: string[] }} options  board: what the board is and its pin names (boardText in the renderer's circuit-ai.js); parts: "id: type" already on the canvas
  * @returns {Promise<{success: boolean, circuit?: object, error?: string}>}
  */
-async function generateCircuit(aiAgent, sketchCode, options = {}) {
+async function generateCircuit(aiAgent, sketchCode, options) {
   if (!aiAgent || !aiAgent.currentProvider) {
     return { success: false, error: 'No AI provider configured. Add an API key in the AI panel first.' };
   }

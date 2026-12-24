@@ -8,6 +8,8 @@
 
 Output goes to `dist/` (installer and unpacked artifacts).
 
+`npm run build:win` first runs `scripts/pack-tools.mjs`, which puts arduino-cli and Espressif's ESP32 emulator into `build/tools/` (downloaded once, checked against the SHA-256s in the code). The installer carries both; the build stops if either is missing.
+
 ## macOS without a Developer ID
 
 With no certificate configured (no `CSC_LINK` or `CSC_NAME`), `build/afterPack.cjs` signs the app ad hoc and verifies the signature before the DMG and zip are made. Without it, the bundle keeps only the Electron binary's own signature, which no longer matches its contents, and macOS reports a downloaded copy as "damaged" with no way to open it. Signed ad hoc, macOS asks once instead: System Settings › Privacy & Security › Open Anyway. With a Developer ID configured, electron-builder signs (and notarizes) the app properly after the hook.
@@ -72,7 +74,9 @@ All are optional: missing secrets mean an unsigned build for that platform, not 
 After building:
 
 1. Copy the installer (e.g. `dist/Impulse-IDE-Setup-2.0.0-beta.2.exe`) to a clean machine or VM.
-2. Install and run. Confirm: open folder, compile, upload, serial monitor, AI panel.
+2. Install and run. Setup starts by itself and ends without an error. Confirm: sign in, build something for an Uno and for an ESP32, both run in the simulator, upload, serial monitor.
+
+   Without a second computer: start `dist/win-unpacked/Impulse IDE.exe` with `--user-data-dir` set to an empty folder, `IMPULSE_TOOLCHAIN_ISOLATED=1`, and `ARDUINO_DIRECTORIES_DATA` and `ARDUINO_DIRECTORIES_USER` set to empty folders.
 3. Check that user data (sketches, memory, settings) lives under the correct app data folder (e.g. `%APPDATA%\Impulse IDE` on Windows when built with this productName).
 
 ## No CDN dependency (packaged app)

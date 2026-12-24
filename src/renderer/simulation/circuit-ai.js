@@ -2,7 +2,7 @@
 // the circuit it returns and lays it out on the canvas.
 
 import { PARTS, partDef, resolvePartType } from './parts/catalog.js';
-import { BOARDS } from './boards.js';
+import { boardPinNumber, pinLabel } from './boards.js';
 
 /** Plain-text catalog for the model: type, what it is, attrs and pins. */
 export function catalogText() {
@@ -16,6 +16,24 @@ export function catalogText() {
     lines.push(`${def.type} — ${def.label}: ${def.description}${attrs}${saved} Pins: ${pinText || 'none (wireless)'}.`);
   }
   return lines.join('\n');
+}
+
+/** The board on the canvas for the model: its type, id, header pins, buses and voltage. */
+export function boardText(board) {
+  const names = PARTS[board.tag].pinNames({}).filter(n => !/\.\d+$/.test(n) || /^GND\.\d+$/.test(n));
+  // Where the header's name is not the number a sketch uses (D21 on an ESP32, GP4 on a Pico).
+  const pins = names.map(n => {
+    const num = boardPinNumber(board, n);
+    return num === null || board.digitalPins || n === String(num) || /^A\d+$/.test(n) ? n : `${n} (${num} in code)`;
+  });
+  const at = (num) => names.find(n => boardPinNumber(board, n) === num) || `${pinLabel(board, num)}, not on the header`;
+  const { i2c, spi } = board;
+  return [
+    `${board.label} (type "${board.tag}", id "${board.id}"). ${board.description}.`,
+    `Header pins, exactly as named here: ${pins.join(', ')}.`,
+    `Logic voltage: ${board.logicVolts} V.${board.logicVolts < 5 ? ' Power parts from the 3.3 V pin unless they only work on 5 V.' : ''}`,
+    `I2C: SDA = "${at(i2c.sda)}", SCL = "${at(i2c.scl)}". SPI: SS "${at(spi.ss)}", MOSI "${at(spi.mosi)}", MISO "${at(spi.miso)}", SCK "${at(spi.sck)}". LED_BUILTIN: "${at(board.ledBuiltin)}".`,
+  ].join('\n');
 }
 
 /**
@@ -116,5 +134,3 @@ export function layoutCircuit({ parts, wires }) {
   return { parts: placed, wires };
 }
 
-/** Boards the AI may target. */
-export const AI_BOARDS = Object.keys(BOARDS);

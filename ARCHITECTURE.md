@@ -70,8 +70,7 @@ src/
 └── renderer/                       # Electron Renderer (UI)
     ├── index.html                  # The page
     ├── styles.css, design-system.css
-    ├── vibe/                       # The chat: everything people see (index.js, char-field.js, bench.js, account.js, chats.js…)
-    ├── morph-orb/                  # The thinking orb
+    ├── vibe/                       # The chat: everything people see (index.js, bench.js, steps.js, account.js, chats.js…)
     ├── simulation/                 # The simulator (see below)
     └── renderer.js                 # The engine, and the window.impulse bridge the chat drives it through
 
@@ -242,7 +241,7 @@ See `cloud/README.md` for running and deploying it.
 ```
 User clicks "Verify"
       ↓
-renderer.js: compileSketch()
+renderer.js: buildSketch('verify')
       ↓
 IPC: 'arduino:compile'
       ↓
@@ -252,18 +251,18 @@ arduino-cli compile --fqbn xxx
       ↓
 Result → renderer
       ↓
-Display in console/problems
+The build card in the chat
 ```
 
 ### AI Query Flow
 ```
 User sends message
       ↓
-renderer.js: sendAIMessage() → morph-orb: the pill folds into a ball and flies up into the chat
+vibe/index.js: the question appears, with one status line under it
       ↓
 IPC: 'ai:process-query'
       ↓
-agent.js → Provider (OpenAI/Gemini/Claude)      ── 'ai:step' (each model call, each tool) → the orb's label
+agent.js → Provider (OpenAI/Gemini/Claude)      ── 'ai:step' (each model call, each tool) → the words of the status line (vibe/steps.js)
       ↓
 LLM returns tool calls
       ↓
@@ -271,15 +270,8 @@ toolExecutor.execute() → arduinoService/serialMonitor
       ↓
 Results → LLM → Final response
       ↓
-morph-orb: the orb turns green (red on an error), condenses and unfolds
-into the answer card, which stays in the chat; the pill comes back
+vibe/index.js: the answer replaces the status line; changed code is then checked in the simulator
 ```
-
-`morph-orb/morph-orb.js` is a plain-DOM port of the MorphOrb React component:
-the same timelines, easing and dotted-orb canvas renderer, laid out in the
-panel (the pill's home is the composer slot, the orb's spot a spacer after the
-question), with light and dark palettes and reduced-motion cross-fades. The
-card unfolds into the real message's box and hands over to it at 700 ms.
 
 ## IPC Channels
 
@@ -288,25 +280,22 @@ card unfolds into the real message's box and hands over to it at 700 ms.
 - `arduino:upload` - Upload to board
 - `arduino:list-boards` - Get boards
 - `arduino:list-ports` - Get ports
-- `arduino:check-cli` - Check CLI status
 
 ### Serial
 - `serial:connect` - Open port
 - `serial:disconnect` - Close port
 - `serial:send` - Send data
-- `serial:list-ports` - List ports
-- `serial:data` (event) - Incoming data
+- `serial:lines` (event) - Whole lines, in batches
 
 ### Simulator
 - `arduino:compile-hex` - Compile for a simulated board and return the application HEX
 - `arduino:compile-debug` - Debug build (-Og, no LTO): HEX, ELF and the sketch folder's paths
-- `platformio:project` / `platformio:select-env` - The PlatformIO project of a file, its environments, and the one to build
+- `platformio:project` - The PlatformIO project of a file and its environments
 - `esp32sim:status` / `esp32sim:install` - Whether the ESP32 emulator is installed, and installing it (progress on `esp32sim:progress`)
 - `esp32sim:start` / `esp32sim:send` / `esp32sim:write` / `esp32sim:control` - Run a built ESP32 image, talk to its bridge and Serial, pause/resume/reset/stop it (output on `esp32sim:event`)
 - `esp32sim:chip-of` - The chip (build.mcu) of an ESP32-family board, from the installed core
 
-### Source control
-- `git:status` / `git:init` / `git:diff` / `git:identity` / `git:commit` / `git:log` / `git:push` / `git:pull` - The system's git for a folder the user opened (`services/git.js`): argument arrays, no shell, no interactive prompts (`GIT_TERMINAL_PROMPT=0`), file paths confined to the repository
+### Projects and circuits
 - `sketch:create-example` - Write an example sketch and its `diagram.json` into the sketchbook
 - `dialog:open-diagram` / `dialog:save-diagram` - Import and export circuits
 - `ai:generate-circuit` - Build a circuit for the current sketch
@@ -314,7 +303,6 @@ card unfolds into the real message's box and hands over to it at 700 ms.
 ### AI
 - `ai:process-query` - Send query (modes: build, learn)
 - `ai:set-model` - Choose a model (`impulse:…` needs a signed-in account; Claude and OpenAI lanes are picked by model id)
-- `ai:analyze-error` - Analyze error
 - `ai:get-history` / `ai:set-history` - The agent's conversation, saved with each chat
 
 ### Account and chats
@@ -331,15 +319,9 @@ card unfolds into the real message's box and hands over to it at 700 ms.
 Everything people see: the conversation, the board chip, the side panel with the
 simulator, the serial monitor and the code, saved chats and the account.
 `vibe/index.js` drives the engine through `window.impulse` (the end of
-`renderer.js`). The engine's own page (`.app-container`) stays in the document,
-always hidden.
-
-### Sidebar
-- File selection
-- Board dropdown (populated from CLI)
-- Port dropdown (auto-detected)
-- Verify/Upload buttons
-- Serial controls
+`renderer.js`). `index.html` holds only what the engine
+needs: the board picker, and the simulator and plotter that the side panel
+shows.
 
 ### Code Editor
 - CodeMirror with C/C++ syntax

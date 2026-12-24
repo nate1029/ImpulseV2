@@ -440,11 +440,16 @@ app.whenReady().then(() => {
   // IMPULSE_TOOLCHAIN_ISOLATED=1 ignores system installs (testing first-run setup).
   const toolchain = new Toolchain({
     managedDir: path.join(app.getPath('userData'), 'toolchain'),
+    bundledDir: app.isPackaged ? path.join(process.resourcesPath, 'arduino-cli') : null,
     ignoreSystem: process.env.IMPULSE_TOOLCHAIN_ISOLATED === '1'
   });
   const cliPath = toolchain.findCli()?.path || null;
   arduinoService = new ArduinoService({ cliPath, cacheDir: app.getPath('userData'), daemon: new ArduinoDaemon({ cliPath: cliPath || 'arduino-cli' }) });
   arduinoService.daemon.warm();
+  arduinoService.installEsp32 = async () => {
+    await toolchain.installExtraCore('esp32');
+    arduinoService.toolchainChanged();
+  };
   // Builds and uploads stream to the window as they run (the IDE console, chat mode's build card).
   arduinoService.jobs.on('event', (ev) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('build:event', ev);
@@ -564,18 +569,13 @@ app.whenReady().then(() => {
       getCircuit: async () => uiState.circuit ?? null,
       // Fixes that resolved the same error before: this computer's, then other people's.
       knownFixes: async ({ output, kind, failureCode, board }) => learning?.known({ output, kind, failureCode, board }) ?? null,
-      setPlayground: async (content, append) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('playground:update', content, append);
-        }
-      }
     });
   }
 
   arduinoService.serialMonitor = serialMonitor;
   // Lines are assembled in the main process and pushed in batches.
   const toWindow = (channel, ...args) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args); };
-  for (const name of ['lines', 'cleared', 'data', 'connected', 'disconnected', 'reconnecting', 'reconnected', 'reconnect-failed']) {
+  for (const name of ['lines', 'cleared', 'connected', 'disconnected']) {
     serialMonitor.on(name, (...args) => toWindow(`serial:${name}`, ...args));
   }
   serialMonitor.on('error', (error) => toWindow('serial:error', error?.message ?? ''));
@@ -698,7 +698,7 @@ function setupLearning() {
 }
 
 app.on('will-quit', () => {
-  esp32sim?.stopAll();
+  esp32sim?.shutdown();
   arduinoService?.daemon?.stop();
 });
 

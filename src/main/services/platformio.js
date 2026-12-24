@@ -207,11 +207,6 @@ class PlatformIO {
     return out;
   }
 
-  /** Where a normal build of an environment puts firmware.hex and firmware.elf. */
-  async buildOutputDir(root, envName) {
-    return path.join(await this._projectBuildDir(root, envName), envName);
-  }
-
   /** build_dir from the project (".pio/build" unless platformio.ini moves it). */
   async _projectBuildDir(root, envName) {
     const res = await this._run(['project', 'metadata', '-d', root, '-e', envName, '--json-output'], { cwd: root, timeout: 120000 }).catch(() => null);

@@ -18,5 +18,6 @@ dist-cli/
 error-memory.json
 
 build/qemu-*/
+build/tools/
 .neon
 .env.local
