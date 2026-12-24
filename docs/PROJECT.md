@@ -3,7 +3,7 @@
 What exists, who owns it, how it is connected, what was done and what is next.
 **Update this file with every change that matters** (rules at the end).
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 This repository is public: never write passwords, keys or email addresses here.
 "The Impulse Gmail" is the project's own Google address. Real values live in
@@ -48,7 +48,7 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 | Thing | Where | Account | State |
 |---|---|---|---|
 | Code | `github.com/nate1029/ImpulseV2`, branch `main`, public | GitHub `nate1029` | checked 2026-12-24 |
-| Website and server | Vercel, project `impulseide`, `https://impulseide.vercel.app` | the Impulse Gmail | **not created yet**, section 5; the name was free on 2026-12-24 |
+| Website and server | Vercel, project `impulseide`, `https://impulseide.vercel.app` | Vercel account of `nate1029` (unconfirmed) | checked 2026-12-25: pages, server and database answer |
 | Old server | Render, `https://impulse-ide-cloud.onrender.com` | not the Impulse Gmail | checked 2026-12-24; runs an older version, to be shut down |
 | Accounts and database | Supabase project `gcsfkxstrqthcocpfugp`, Mumbai, free plan | the Impulse Gmail (told) | checked 2026-12-24 |
 | Google sign-in | Google Cloud › Google Auth Platform | the Impulse Gmail (told) | one real account, checked |
@@ -98,9 +98,9 @@ build fails, the version before it keeps running.
 
 ## 5. In progress: the one site
 
-- [ ] Vercel project `impulseide` from the Impulse Gmail, as in
+- [x] Vercel project `impulseide`, as in
       [website/README.md](../website/README.md)
-- [ ] Its address in Supabase and Google ([SUPABASE.md](../cloud/SUPABASE.md)),
+- [x] Its address in Supabase (checked) and Google (told) ([SUPABASE.md](../cloud/SUPABASE.md)),
       and as homepage of the GitHub OAuth app
 - [ ] Checked with real accounts: Google, GitHub, the admin console, the app
 - [ ] Render service suspended, later deleted; the partner's two websites taken
@@ -144,6 +144,8 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-25** The one site went live at `https://impulseide.vercel.app`. Version
+  2.0.0-beta.3 tagged; GitHub builds its installers into a draft release.
 - **2026-12-24** One site: the partner's website (pull request 1) reviewed and
   merged, and the server moved into its Vercel project, with the admin console.
   Render, Docker and Cloud Run files removed, and with them the preview sign-in,
