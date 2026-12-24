@@ -72,7 +72,7 @@ module.exports = {
     },
     {
       // Impulse Cloud web pages (sign-in, admin)
-      files: ['cloud/public/**/*.js'],
+      files: ['website/public/**/*.js'],
       parserOptions: { sourceType: 'module', ecmaVersion: 2024 },
       env: { node: false, browser: true }
     },

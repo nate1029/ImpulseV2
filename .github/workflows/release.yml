@@ -3,20 +3,28 @@ name: Release
 # Push a tag like v2.0.0-beta.1 (matching package.json) to build installers for
 # macOS, Windows and Linux and attach them, with the auto-update metadata, to a
 # draft GitHub Release. Review the draft, then publish it.
+#
+# A pull request that touches the app builds the same installers without a
+# release; they are kept with the run for a week. Either way each one is
+# installed on a clean machine and tried (scripts/fresh-install.mjs).
 
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['src/**', 'assets/**', 'build/**', 'scripts/**', 'package.json', 'package-lock.json', '.github/workflows/release.yml']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   draft:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -37,14 +45,17 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             flags="--draft"
             case "$GITHUB_REF_NAME" in *-*) flags="$flags --prerelease" ;; esac
-            # The notes are this version's section of CHANGELOG.md.
-            awk -v v="${GITHUB_REF_NAME#v}" 'index($0, "## [" v "]") == 1 { f = 1; next } f && /^## \[/ { exit } f' CHANGELOG.md > notes.md
-            [ -s notes.md ] || echo "See CHANGELOG.md for what changed in this release." > notes.md
+            # The notes are the start of this version's section of CHANGELOG.md, up to its first list.
+            awk -v v="${GITHUB_REF_NAME#v}" 'index($0, "## [" v "]") == 1 { f = 1; next } f && /^##/ { exit } f' CHANGELOG.md > notes.md
+            printf '\n[Everything that changed](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
             gh release create "$GITHUB_REF_NAME" $flags --title "Impulse IDE ${GITHUB_REF_NAME#v}" --notes-file notes.md
           fi
 
   build:
     needs: draft
+    # Without a tag there is no draft to wait for.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || github.ref_type != 'tag') }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +95,7 @@ jobs:
 
       # Signing and notarization happen only when the secrets exist; without
       # them the installers are built unsigned (see docs/BUILD_AND_SIGN.md).
-      - name: Build installers and upload them to the draft release
+      - name: Build the installers (a tag also uploads them to the draft release)
         shell: bash
         run: |
           # A secret that isn't configured arrives as an empty string, and
@@ -94,7 +105,7 @@ jobs:
           done
           # No certificate: build unsigned instead of signing with whatever identity the runner has.
           [ -n "${CSC_LINK:-}" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
-          npx electron-builder ${{ matrix.platform }} --publish always
+          npx electron-builder ${{ matrix.platform }} --publish ${{ github.ref_type == 'tag' && 'always' || 'never' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
@@ -105,8 +116,53 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
+      - name: Keep the installers with this run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.deb
+            dist/*.AppImage
+          retention-days: 7
+
+      # As a person would: the installer itself, then the installed app on empty folders.
+      - name: Install and try it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/Impulse-IDE-Setup-*.exe).FullName
+          Start-Process $setup -ArgumentList '/S', "/D=$env:RUNNER_TEMP\Impulse IDE" -Wait
+          node scripts/fresh-install.mjs "$env:RUNNER_TEMP\Impulse IDE\Impulse IDE.exe" screenshots
+
+      - name: Install and try it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/Impulse-IDE-*-arm64.dmg -nobrowse -mountpoint "$RUNNER_TEMP/dmg"
+          cp -R "$RUNNER_TEMP/dmg/Impulse IDE.app" "$RUNNER_TEMP/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          node scripts/fresh-install.mjs "$RUNNER_TEMP/Impulse IDE.app/Contents/MacOS/Impulse IDE" screenshots
+
+      - name: Install and try it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ./dist/*.deb xvfb
+          xvfb-run -a node scripts/fresh-install.mjs "/opt/Impulse IDE/impulse-ide" screenshots
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ runner.os }}
+          path: screenshots
+          retention-days: 7
+
   cli:
     needs: draft
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

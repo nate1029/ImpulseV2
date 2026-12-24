@@ -13,7 +13,7 @@
   },
   "rewrites": [
     {
-      "source": "/:path(health|v1/.*|ai/.*|admin/api/.*)",
+      "source": "/(health|v1/.*|ai/.*|admin/api/.*)",
       "destination": "/api"
     }
   ],

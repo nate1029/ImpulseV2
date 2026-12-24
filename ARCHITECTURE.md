@@ -212,8 +212,8 @@ Circuits are saved as `diagram.json` beside the sketch. Opening an example write
 
 ## Impulse Cloud (`cloud/`)
 
-A Hono app (a container on Render, from `cloud/Dockerfile`;
-`npm run dev` locally) on Postgres:
+A Hono app on Postgres. On Vercel it runs inside the website's project
+(`website/api/index.js`); locally with `npm run dev`:
 
 - Accounts (`src/auth.js`): Supabase says whose token it is (remembered for a
   minute); Google and GitHub accounts only; roles and suspensions are ours and
@@ -229,8 +229,7 @@ A Hono app (a container on Render, from `cloud/Dockerfile`;
   capped), forwarded with Impulse's key, streamed back unchanged and charged
   from the usage in the stream; a stopped stream is charged for what it used.
 - The account API (`/v1/*`), the admin API and console (`/admin/`, with an
-  audit log), and the
-  web pages (`public/`). Business settings (plans, prices, limits, maintenance,
+  audit log; its page is `website/public/admin/`). Business settings (plans, prices, limits, maintenance,
   announcement) live in the database and change from the console.
 
 See `cloud/README.md` for running and deploying it.

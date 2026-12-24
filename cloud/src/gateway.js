@@ -14,7 +14,7 @@ import { MC, MIN_TO_START, charge, getAccount, spendable } from './credits.js';
 import { allowRequest } from './limits.js';
 
 const ANTHROPIC_VERSION = '2023-06-01';
-const MAX_BODY_BYTES = 6 * 1024 * 1024;
+const MAX_BODY_BYTES = 4 * 1024 * 1024; // Vercel turns requests away at 4.5 MB, with a message nobody understands
 
 /** Anthropic request fields passed through; anything else (server tools, fast mode, containers…) is dropped. */
 const ANTHROPIC_FIELDS = new Set([

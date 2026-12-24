@@ -1,48 +1,41 @@
-# The Impulse website
+# The Impulse website, and the server in it
 
-What Impulse is, a board to try in the page, sign-in, the downloads and the account page.
-A static site (Vite and TypeScript); accounts and credits come from Impulse Cloud.
+One Vercel project on one address. The pages (home, `/account/`, `/privacy/`, `/admin/`) are
+built from this folder with Vite and TypeScript. The server, Impulse Cloud, is the code in
+[`cloud/`](../cloud/README.md); `api/index.js` runs it here, and `vercel.json` says which
+addresses go to it: `/v1/`, `/ai/`, `/admin/api/` and `/health`.
 
 ```bash
 npm install
-npm run dev        # http://localhost:5190
+npm run dev        # http://localhost:5190; accounts need `npm run dev` in ../cloud as well
 npm run build      # type-checks, then builds dist/
 ```
 
+## Put it online
+
+1. Vercel › **Add New** › **Project** › import `nate1029/ImpulseV2`.
+2. **Project Name** `impulseide`; it becomes the address. **Root Directory** `website`.
+   Everything else is in `vercel.json`.
+3. **Environment Variables**: the names and values in `cloud/.env`
+   ([what each one is](../cloud/SUPABASE.md#6-the-servers-settings)), for **Production** only.
+4. **Deploy**. From then on every push to `main` does it again. The build updates the
+   database before the new version goes online; if anything fails, the old version stays.
+5. Put the address into Supabase and Google: [SUPABASE.md](../cloud/SUPABASE.md), steps 2, 3 and 5.
+6. Look at `/health`, `/v1/config`, then sign in with Google and with GitHub, and open `/admin/`.
+
+A pull request gets a preview address of its own. It has none of the settings, so signing in
+does not work there, and it never touches the real database.
+
 ## How sign-in works
 
-- People sign in with **Google or GitHub**, through the same Supabase project as the app and
-  the admin console, so it is one account everywhere. There are no passwords here.
-- The page asks Impulse Cloud for credits at `/v1/…` **on its own address**; `vercel.json`
-  passes those four routes on. The cloud needs no cross-site rules for that. The first
-  request (`/v1/me`) is also what adds a new person to the cloud, so they show up in the
-  admin console with their welcome credits.
-- **The downloads appear only after signing in**, on `/account/`. Their links are in a file
-  that is loaded only then. This hides them; it does not lock them, because the installers
-  are public files on GitHub Releases.
-- Admins get a link to the admin console, which stays on the cloud's own address.
-
-## Switch on real sign-in
-
-Until this is done the site is built as a labelled **preview**: either button lets people in,
-nothing is saved, and the downloads work.
-
-1. Supabase > Authentication > URL Configuration > **Redirect URLs**: add
-   `https://<this site>/**`. Without it Supabase sends people somewhere else after signing in.
-2. In `vercel.json`, change `buildCommand` to `npm run build` (this removes
-   `VITE_PREVIEW_ACCOUNTS=1`), and remove the `X-Robots-Tag` header when search engines may
-   list the site.
-3. Deploy, sign in once with each of Google and GitHub, and look for yourself in the admin
-   console.
-
-No keys are kept here: the build asks Impulse Cloud for Supabase's public address and key.
-
-## Change one thing
-
-| What | Where |
-|---|---|
-| The release people download | `src/lib/release.ts`: version, repository, and `usesAccount: true` once the app signs in with an Impulse account |
-| Impulse Cloud's address | the `destination` in `vercel.json`; the code reads it from there |
+- People sign in with **Google or GitHub**, through Supabase: one account for the website, the
+  app and the admin console. There are no passwords here.
+- The first request for credits (`/v1/me`) is also what adds a new person, so they show up in
+  the admin console with their welcome credits.
+- **The downloads appear only after signing in**, on `/account/`. This hides them; it does not
+  lock them, because the installers are public files on GitHub Releases.
+- **Which downloads:** the newest published release of `nate1029/ImpulseV2` that has installers.
+  Publishing a release is all it takes; before the first one the page says it is on its way.
 
 ## What is where
 
@@ -50,7 +43,11 @@ No keys are kept here: the build asks Impulse Cloud for Supabase's public addres
 |---|---|
 | `index.html`, `src/home.ts` | The home page and its sign |
 | `account/`, `src/account.ts`, `src/member.ts` | The way in; then downloads, credits, contact |
-| `src/auth/` | The sign-in card, and `accounts.ts`, the only file that knows Supabase and the cloud |
+| `src/auth/` | The sign-in card, and `accounts.ts`, the only file that knows Supabase and the server |
+| `src/lib/release.ts` | Finds the newest release and its installers |
+| `privacy/`, `markdown.ts` | The privacy page: the repository's `PRIVACY.md`, turned into HTML by the build |
+| `public/admin/` | The admin console, plain files |
+| `api/index.js`, `vercel.json` | The server on this address |
 | `src/lib/panel.ts`, `pixels.ts` | The large sign: 5 × 7 letters and small pictures |
 | `src/lib/flip.ts`, `pictures.ts`, `signs.ts` | The finer sign in the footer |
 | `src/demo/` | The running board (`uno.ts`, `scenes.ts`) and the parts shelf (`shelf.ts`) |
