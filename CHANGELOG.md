@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **One logo.** The app icon, the sidebar, the admin console and the page after signing in now show the same Impulse mark as the website.
+
 ## [2.0.0-beta.3] - 2026-12-25
 
 The first version of Impulse for everyone. Say what you want to build; Impulse writes the Arduino code, draws the circuit, tries it in the simulator and uploads it to your board.

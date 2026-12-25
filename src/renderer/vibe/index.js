@@ -45,7 +45,7 @@ const meButton = h('button', { type: 'button', class: 'v-me', 'aria-haspopup': '
 const settingsButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Settings', title: 'Settings', html: ICON.settings, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
 const side = h('aside', { class: 'v-side', 'aria-label': 'Chats and projects' },
   h('div', { class: 'v-side-head' },
-    h('span', { class: 'v-brand' }, icon(ICON.pulse), h('span', { class: 'v-label', text: 'Impulse' })),
+    h('span', { class: 'v-brand' }, icon(ICON.mark), h('span', { class: 'v-label', text: 'Impulse' })),
     h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Hide the sidebar', title: 'Hide the sidebar', html: ICON.sidebar, onclick: () => setSide(false) })),
   h('div', { class: 'v-side-actions' },
     h('button', { type: 'button', class: 'v-side-action primary', onclick: () => newChat() }, icon(ICON.plus), 'New chat', h('span', { class: 'v-kbd', text: `${MOD}N` })),

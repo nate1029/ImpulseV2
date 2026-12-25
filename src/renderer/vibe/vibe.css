@@ -189,7 +189,7 @@ body { background: var(--v-canvas); }
 .vibe-root[data-side="closed"] .v-side { margin-left: calc(-1 * var(--v-side-w)); }
 .v-side-head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 10px 0 14px; }
 .v-brand { display: flex; align-items: center; gap: 9px; color: var(--v-text-2); }
-.v-brand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.v-brand svg { width: 18px; height: 18px; color: var(--v-text); }
 
 .v-side-actions { display: grid; gap: 2px; padding: 4px 8px 10px; }
 .v-side-action {

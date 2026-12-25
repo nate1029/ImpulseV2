@@ -9,8 +9,8 @@ const http = require('http');
 
 /** What the browser shows once the app has the answer. Self-contained: nothing to load, nothing to wait for. */
 const page = (ok) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Impulse</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;background:#0c0c0d;color:#ededee;font:15px/1.5 system-ui,sans-serif;text-align:center}h1{margin:0;font-size:24px;font-weight:600}p{margin:0;color:#a0a0a6}i{width:10px;height:10px;border-radius:50%;background:${ok ? '#4ade80' : '#f87171'}}</style>
-<i></i><h1>${ok ? 'You\'re signed in' : 'That didn\'t finish'}</h1><p>${ok ? 'Go back to Impulse. You can close this tab.' : 'Close this tab and choose Sign in again in Impulse.'}</p></html>`;
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;background:#0c0c0d;color:#ededee;font:15px/1.5 system-ui,sans-serif;text-align:center}h1{margin:0;font-size:24px;font-weight:600}p{margin:0;color:#a0a0a6}svg{margin-bottom:8px}i{display:inline-block;width:10px;height:10px;margin-right:12px;vertical-align:middle;border-radius:50%;background:${ok ? '#4ade80' : '#f87171'}}</style>
+<svg viewBox="166 166 692 692" width="44" height="44" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"><path d="M512 826.7A314.7 314.7 0 0 0 805 397.2"/><path d="M667 238.2A314.7 314.7 0 0 0 197.3 512C197.3 610 239.5 689.2 320.3 689.2C456.8 689.2 617.7 524.2 696.4 394.8"/></g><circle cx="753" cy="302.3" r="58" fill="currentColor"/></svg><h1><i></i>${ok ? 'You\'re signed in' : 'That didn\'t finish'}</h1><p>${ok ? 'Go back to Impulse. You can close this tab.' : 'Close this tab and choose Sign in again in Impulse.'}</p></html>`;
 
 /**
  * Start listening. `code` resolves with { params, finish } once the browser comes

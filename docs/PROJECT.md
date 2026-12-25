@@ -144,6 +144,10 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-25** One logo everywhere: the loop with the dot (`website/brand/`) is
+  now also the app's icon, the mark in the app's sidebar, the admin console's
+  and the one on the page after signing in. The old zigzag is gone. Installed
+  copies get the new icon with the next release.
 - **2026-12-25** The one site went live at `https://impulseide.vercel.app`. Version
   2.0.0-beta.3, the first public one, released for Windows, Mac and Linux. Not
   yet tried by hand: sign-in and a real AI answer from the installed app.
