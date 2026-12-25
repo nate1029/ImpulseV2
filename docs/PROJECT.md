@@ -114,9 +114,9 @@ build fails, the version before it keeps running.
 
 ### The live screen and feedback, once merged
 
-- [ ] After the merge: Vercel's build ran `006_live_feedback.sql` (the tables
+- [x] After the merge (2026-12-25): Vercel's build ran `006_live_feedback.sql` (the tables
       `feedback` and `paper_entry` exist) and `/v1/live` answers
-- [ ] The partner's account is an admin (they sign in on the website once, then
+- [x] The partner's account is an admin (they sign in on the website once, then
       admin console › Users › the person › role): the remote needs it
 - [ ] `GITHUB_TOKEN` in Vercel, Production, then redeploy ([LIVE.md](LIVE.md)):
       names of people who star
@@ -164,6 +164,11 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-25** Version 2.0.0-beta.4 prepared: the partner's logo, animations and
+  scrolling chat. Same server as before. Version 2 of the agent is not in it: it
+  waits on branch `v2-learning`.
+- **2026-12-25** The live screen, its remote and sign-up feedback merged (pull
+  request 3) and online. The owner's and the partner's accounts made admins.
 - **2026-12-25** A live screen at `/live/` with five designs, its remote at
   `/live/remote/`, feedback while signing up with a page for it in the admin
   console, and new small animations in the app. Database file `006`. Checked with

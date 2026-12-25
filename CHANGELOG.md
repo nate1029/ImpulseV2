@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-beta.4] - 2026-12-25
+
+A new logo, small animations that show what Impulse is doing, and a chat that scrolls along with the answer.
+
+**Which file**
+
+- **Windows 10 or 11:** `Impulse-IDE-Setup-….exe`. If Windows warns you, choose More info, then Run anyway.
+- **Mac, macOS 14 or newer:** `…-arm64.dmg` for Apple silicon (M1 and newer), `…-x64.dmg` for Intel. The first time, allow it in System Settings, Privacy & Security, Open Anyway.
+- **Linux:** `….deb` for Ubuntu and Debian, `….AppImage` for the others.
+
+**Already have beta.3?** On Windows, Impulse finds this version by itself. On a Mac, download it here. macOS may then ask for your Mac password to open "Impulse IDE Safe Storage": that is where your sign-in is kept. Choose Always Allow; the password goes to macOS, not to Impulse.
+
+The first start on a new computer downloads the Arduino and ESP32 boards by itself: about 2 GB, and 7 GB on the disk. This is a beta, and the installers are not signed yet, which is why Windows and macOS ask first.
+
 ### Added
 
 - **Small animations that say something.** Discs turn while Impulse thinks, a light travels round the message box while it works, answers arrive in blue ink, a build fills two rows of discs, and a green ring says it worked. Ideas roll through the empty box, menus grow from their button, credits roll, and the logo draws itself when Impulse opens. With "reduce motion" on, all of it stays still.
@@ -251,7 +265,8 @@ This is a beta. The installers are not signed yet, which is why Windows and macO
 
 - Initial Impulse IDE release: compile, upload, serial monitor, AI assistant, error memory, modern UI.
 
-[Unreleased]: https://github.com/nate1029/ImpulseV2/compare/v2.0.0-beta.3...HEAD
+[Unreleased]: https://github.com/nate1029/ImpulseV2/compare/v2.0.0-beta.4...HEAD
+[2.0.0-beta.4]: https://github.com/nate1029/ImpulseV2/releases/tag/v2.0.0-beta.4
 [2.0.0-beta.3]: https://github.com/nate1029/ImpulseV2/releases/tag/v2.0.0-beta.3
 [2.0.0-beta.1]: https://github.com/Meet-1010/Impulse-IDE-v2/releases/tag/v2.0.0-beta.1
 [1.0.0]: https://github.com/nate1029/Impulse/releases/tag/v1.0.0
