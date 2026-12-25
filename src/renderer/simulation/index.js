@@ -279,7 +279,7 @@ export class SimulationManager {
     });
     // The room for the circuit changed (panel folded, window resized): fit again,
     // unless the person has moved or zoomed the view themselves.
-    new ResizeObserver(() => { if (this.canvas.fitted) this.fit(); }).observe(this.stage);
+    new ResizeObserver(() => { this._updateEmpty(); if (this.canvas.fitted) this.fit(); }).observe(this.stage);
 
     document.addEventListener('pointerdown', (e) => {
       if (this.picker.open && !this.picker.el.contains(e.target) && !this.addBtn.contains(e.target)) this.picker.toggle(false);
@@ -1215,9 +1215,11 @@ export class SimulationManager {
 
   _updateEmpty() {
     if (!this.empty || !this.canvas) return;
-    const only = this.canvas.parts.length <= 1 && !this.running && !this.building;
-    if (!only) { this.empty.hidden = true; return; }
-    if (!this.empty.childElementCount) {
+    // Without room for both, the board matters more than the card (0: not on screen yet).
+    const height = this.stage.clientHeight;
+    const only = this.canvas.parts.length <= 1 && !this.running && !this.building && (!height || height >= 480);
+    if (only === !this.empty.hidden) return;
+    if (only && !this.empty.childElementCount) {
       const quick = ['blink', 'traffic-light', 'distance-meter', 'neopixel'].map(id => EXAMPLES.find(e => e.id === id)).filter(Boolean);
       const chips = quick.map((ex) => {
         const b = h('button', { type: 'button', class: 'sim-empty-example', title: ex.summary }, ex.title);
@@ -1237,7 +1239,9 @@ export class SimulationManager {
           h('div', { class: 'sim-empty-actions' }, add, all, ai),
           h('div', { class: 'sim-empty-try' }, h('span', { class: 'sim-empty-label' }, 'Try:'), chips)));
     }
-    this.empty.hidden = false;
+    this.empty.hidden = !only;
+    // The card takes room from the circuit, or gives it back.
+    if (this.canvas.fitted) this.fit();
   }
 
   _checks() {

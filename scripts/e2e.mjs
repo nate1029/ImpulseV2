@@ -222,6 +222,18 @@ try {
     await evaluate(`document.querySelector('.sim-picker-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   });
 
+  await step('the card of an empty circuit never lies on the board', async () => {
+    // As after Stop: the card comes back while the panel below is open.
+    const covered = `(() => { const m = window.simManager; m.fit(); m.building = true; m._updateEmpty(); m._foldPane(false); return new Promise((r) => setTimeout(() => {
+      m.building = false; m._updateEmpty();
+      const card = document.querySelector('.sim-empty-card').getBoundingClientRect(), board = document.querySelector('.sim-part').getBoundingClientRect();
+      m._foldPane(true);
+      r(!card.height ? 'no card' : card.top < board.bottom - 2 ? 'covered' : 'free');
+    }, 300)); })()`;
+    const got = await evaluate(covered);
+    if (got !== 'free') throw new Error(`the board is ${got}`);
+  });
+
   if (hasAvrToolchain()) {
     await step('an example opens, compiles, runs and reacts to its button', async () => {
       await evaluate(`document.getElementById('simExamplesBtn').click()`);
