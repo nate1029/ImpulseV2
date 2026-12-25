@@ -6,11 +6,12 @@ import './lib/shell'
 import { AccountError, openAccounts, type Accounts } from './auth/accounts'
 import { $, $$ } from './lib/canvas'
 import { markSvg } from './lib/mark'
+import { REPO } from './lib/release'
 
 interface Settings { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number }
 interface Person { id: string; source: 'paper' | 'account'; name: string; contact: string; message: string; at: string; done: boolean }
 interface List { total: number; people: Person[] }
-interface State { settings: Settings; paper: number; accounts: number; starsFromServer: boolean; added?: string }
+interface State { settings: Settings; paper: number; accounts: number; github: { heard: string | null; secret: string }; added?: string }
 
 const THEMES: [string, string][] = [['flip', 'Flip-dot'], ['poster', 'Poster'], ['loop', 'Loop'], ['bench', 'Bench'], ['tanks', 'Tanks']]
 const words = (s: number) => (s < 60 ? `${s} seconds` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s === 60 ? '1 minute' : `${s / 60} minutes`)
@@ -61,6 +62,20 @@ const PAGE = `
   ${Object.entries(STEPS).map(([id, s]) => `<label for="${id}">${s.title}<output for="${id}"></output></label><input type="range" id="${id}" min="0" max="${s.list.length - 1}" step="1" />`).join('')}
   <button type="button" class="btn block" data-now="extra">Play an extra animation now</button>
 </section>
+<section class="github">
+  <h2>Stars from GitHub</h2>
+  <p id="heard"></p>
+  <details id="connect">
+    <summary>How to connect</summary>
+    <ol>
+      <li>The owner of the repository opens <a href="https://github.com/${REPO}/settings/hooks/new" target="_blank" rel="noopener">its new webhook page</a>.</li>
+      <li>Payload URL: <button type="button" class="btn" data-copy="address">Copy the address</button></li>
+      <li>Content type: application/json</li>
+      <li>Secret: <button type="button" class="btn" data-copy="secret">Copy the secret</button></li>
+      <li>Choose "Let me select individual events", tick <b>Stars</b>, untick Pushes, then Add webhook.</li>
+    </ol>
+  </details>
+</section>
 <p class="fine" id="about"></p>
 </div>`
 
@@ -81,7 +96,10 @@ function show(next: State) {
     if (document.activeElement !== slider || !slider.matches(':active')) slider.value = String(list.reduce((best: number, v, i) => (Math.abs(v - s[id]) < Math.abs(list[best] - s[id]) ? i : best), 0))
     said(id)
   }
-  $('#about').textContent = `On the screen: ${state.accounts} with an account and ${state.paper} on paper. Stars come only from GitHub: ${state.starsFromServer ? 'checked every 10 seconds.' : 'counted about once a minute, without names, until the server has a GitHub token.'} Changes reach the screen in a few seconds.`
+  $('#about').textContent = `On the screen: ${state.accounts} with an account and ${state.paper} on paper. Changes reach the screen in about a second.`
+  const { heard } = state.github
+  $('#heard').textContent = heard ? `Connected. A new star shows at once, with its name. GitHub last called on ${when(heard)}.` : 'Not connected yet. New stars are only counted, without names, and can take two minutes.'
+  $<HTMLDetailsElement>('#connect').open = !heard
 }
 const valueOf = (id: Slider) => STEPS[id].list[Number($<HTMLInputElement>(`#${id}`).value)]
 function said(id: Slider) {
@@ -118,12 +136,19 @@ function wire() {
     button.disabled = true
     const [name, contact, message] = ['#name', '#contact', '#message'].map(id => $<HTMLInputElement>(id).value)
     // What was typed stays until it is saved.
-    await send('live/paper', { name, contact, message }, (s) => { form.reset(); tell(`${s.added || 'Someone new'} was added. On the screen in a few seconds.`) })
+    await send('live/paper', { name, contact, message }, (s) => { form.reset(); tell(`${s.added || 'Someone new'} was added. On the screen now.`) })
     button.disabled = false
   })
   wirePeople()
   for (const box of $$<HTMLInputElement>('[data-theme]')) box.addEventListener('change', () => send('live', { themes: THEMES.map(([id]) => id).filter(id => $<HTMLInputElement>(`[data-theme="${id}"]`).checked) }))
   for (const b of $$('[data-now]')) b.addEventListener('click', () => send('live', { now: b.dataset.now }, () => { b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 900) }))
+  for (const b of $$('[data-copy]')) {
+    const says = b.textContent
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy === 'secret' ? state.github.secret : `${location.origin}/v1/live/github`); b.textContent = 'Copied' } catch { b.textContent = 'Copying did not work' }
+      setTimeout(() => { b.textContent = says }, 1500)
+    })
+  }
   for (const id of Object.keys(STEPS) as Slider[]) {
     const slider = $<HTMLInputElement>(`#${id}`)
     slider.addEventListener('input', () => said(id))

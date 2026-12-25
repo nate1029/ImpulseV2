@@ -63,7 +63,7 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 | Partner's website repository | `github.com/Meet-1010/impulse-main-website`, private | GitHub `Meet-1010` | replaced by `website/` here |
 | Partner's repository | `github.com/Meet-1010/Impulse-IDE-v2` | GitHub `Meet-1010` | separate history, old cloud; never merge whole |
 | Old cloud server | Google Cloud Run, `impulse-cloud-1008821972739.us-west1.run.app` | unknown | still answers, nobody can sign in; to be shut down |
-| GitHub token for the live screen | `GITHUB_TOKEN` in Vercel | any GitHub account | **not set yet**: stars are counted, not named |
+| Webhook for the live screen | GitHub › `nate1029/ImpulseV2` › Settings › Webhooks | GitHub `nate1029` | **not made yet**: new stars show late and without names ([LIVE.md](LIVE.md)) |
 | Domain | none yet | | |
 | Signing certificates | none: Windows and Mac warn on install | | |
 
@@ -118,8 +118,10 @@ build fails, the version before it keeps running.
       `feedback` and `paper_entry` exist) and `/v1/live` answers
 - [x] The partner's account is an admin (they sign in on the website once, then
       admin console › Users › the person › role): the remote needs it
-- [ ] `GITHUB_TOKEN` in Vercel, Production, then redeploy ([LIVE.md](LIVE.md)):
-      names of people who star
+- [ ] The webhook for stars, by the owner of the repository, two minutes
+      ([LIVE.md](LIVE.md), "Connect GitHub, once"). It replaces `GITHUB_TOKEN`:
+      remove that one if it was made
+- [ ] After the webhook: star the repository and see the name on `/live/`
 - [ ] `/live/` tried on the real tablet and `/live/remote/` on a real phone
 
 ## 6. Next
@@ -157,6 +159,7 @@ build fails, the version before it keeps running.
 | 2026-12 | Changed: problem reports and privacy questions go to `nate1029/ImpulseV2`; deleting an account goes through the contact form | the partner's repository is not where the app lives; an issue is public |
 | 2026-12 | The live screen shows the first name of whoever signs up on the website, says so on the sign-up card, and can be switched off on the account page | the partner's decision |
 | 2026-12 | People who register on paper are added by hand, in a table of their own (`paper_entry`), and count on the live screen; stars come only from GitHub | they are real people without an account; a star is a star on GitHub |
+| 2026-12 | Changed: GitHub tells the server about stars (a signed webhook); the server no longer asks with a token | GitHub now lists who starred only for keys that may change the repository; being told is instant and needs no key |
 | 2026-12 | Feedback says whose words it is: their own, suggested by the website, or suggested and changed | a suggested sentence is a weaker answer than an own one |
 | 2026-12 | The app's small animations, chosen by the partner; the status is a stack of two lines | still one status, now with what came before |
 
@@ -164,6 +167,11 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-25** The live screen shows people in about a second, not four to
+  twenty, and hears about stars from GitHub itself with their names. The remote
+  shows whether GitHub is connected and how to do it. Database file `007`.
+  Checked with a test database (93 server tests) and in a browser, with calls
+  signed and shaped like GitHub's; not yet with GitHub's own.
 - **2026-12-25** Version 2.0.0-beta.4 prepared: the partner's logo, animations and
   scrolling chat. Same server as before. Version 2 of the agent is not in it: it
   waits on branch `v2-learning`.

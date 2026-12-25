@@ -30,19 +30,40 @@ The remote has three parts:
   app, so both are always in step) and the paper entries, counted together. Someone who signs
   up on the website shows with their first name (`live_name`), unless they
   switched it off on the account page; the sign-up card says so. People who sign
-  up in the app are counted, not named. Someone new is announced 20 seconds
-  after signing up at the latest: until then the name may still be on its way.
-- **Stars:** only GitHub, never by hand: repository `nate1029/ImpulseV2` (`cloud/src/stars.js`,
-  `website/src/lib/release.ts`). GitHub names the people behind the stars only
-  to requests with a token. With `GITHUB_TOKEN` set, the server asks every 10
-  seconds and the names show. Without it, the tablet asks for the bare number
-  about once a minute and a new star is from "Someone new".
-- The page asks `/v1/live` every 4 seconds.
+  up in the app are counted, not named: they show six seconds after signing up.
+- **Stars:** only GitHub, never by hand. GitHub calls `POST /v1/live/github` the
+  moment someone stars `nate1029/ImpulseV2` or takes the star back, with their
+  public name (`cloud/src/stars.js`, table `star`). The call is signed; without the
+  right signature nothing is counted.
+- **Until GitHub is connected** the tablet reads the public number itself, about
+  once a minute, and GitHub's answer can be another minute old: a new star is
+  late, from "Someone new", and missed when it is taken back quickly.
+- The page asks `/v1/live` every second, and every 4 seconds after an hour with
+  nobody new. Close it when it is not in use: every question counts towards
+  Vercel's monthly limit, which the app's server shares.
+- A new name is in the row at the bottom at once. The large animation follows at
+  once too, or after at most 4.5 seconds when another name is still large (a
+  round number is celebrated to the end).
 
-**To get the names:** GitHub › Settings › Developer settings › Personal access
-tokens › Fine-grained tokens › Generate. Choose "Public repositories (read-only)"
-and no permissions. Put it into Vercel › the project › Settings › Environment
-Variables as `GITHUB_TOKEN`, for Production only, and redeploy.
+## Connect GitHub, once
+
+Only the owner of the repository can do this, and it needs no redeploy. The
+address and the secret are on the remote: **Screen › Stars from GitHub**.
+
+1. Open `https://github.com/nate1029/ImpulseV2/settings/hooks/new`.
+2. **Payload URL:** the address from the remote.
+3. **Content type:** `application/json`.
+4. **Secret:** the secret from the remote.
+5. **Let me select individual events:** tick **Stars**, untick **Pushes**.
+6. **Add webhook.** GitHub calls at once and the remote says "Connected".
+
+Not connected after that? GitHub › the webhook › Recent Deliveries shows our
+answer: 401 means the secret is not the one on the remote. The secret is made
+from `SUPABASE_SERVICE_ROLE_KEY`, so after changing that key, copy it again.
+
+`GITHUB_TOKEN` is not used any more. Since 2026 GitHub lists who starred only
+for keys that may also change the repository, which this server should not hold.
+Remove it from Vercel, and delete the token on GitHub, if they were made.
 
 ## People who register on paper
 
@@ -56,5 +77,6 @@ only the live screen counts both together, and the remote's list shows both.
 |---|---|
 | A design | `website/src/live/<name>.ts`; the parts they share are in `kit.ts` |
 | Order, waiting, changing designs | `website/src/live.ts` |
+| How GitHub's calls are read | `cloud/src/stars.js` |
 | The scan codes | `website/src/live/codes.ts`: made for two addresses, make them again when one changes |
 | Settings and their limits | `cloud/src/live.js`, `website/src/remote.ts` |

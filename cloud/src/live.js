@@ -2,14 +2,14 @@
 // how the screen behaves. Reading is open to anyone; the remote is for admins.
 
 import { createHash } from 'node:crypto';
-import { createStarReader } from './stars.js';
+import { createStars } from './stars.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 const RECENT = 8;
 /** The website sends the name right after someone signs up; until then, or this long, they are not announced. */
-const NAME_WAIT_SECONDS = 20;
-const STARS_TTL_MS = 10_000;
-const ANSWER_TTL_MS = 1500;
+const NAME_WAIT_SECONDS = 6;
+/** Several screens share one answer; short enough that nobody sees it. */
+const ANSWER_TTL_MS = 400;
 
 export const THEMES = ['flip', 'poster', 'loop', 'bench', 'tanks'];
 export const LIVE_DEFAULTS = Object.freeze({
@@ -37,23 +37,11 @@ const RULES = {
 /** The first word of a name, which is all the screen ever shows. */
 export const firstName = (name) => [...String(name || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s'’.-]/gu, '').trim().split(/\s+/)[0]].slice(0, 20).join('');
 
-/** @param {{ pool, config, log: (m: string) => void, fetch?: typeof fetch }} deps */
-export function createLiveApi({ pool, config, log, fetch: fetchImpl }) {
-  const readStars = config.githubToken ? createStarReader({ token: config.githubToken, fetch: fetchImpl }) : null;
-  let stars = null;
-  let starsAt = 0;
+/** @param {{ pool, config }} deps */
+export function createLiveApi({ pool, config }) {
+  const stars = createStars({ pool, config });
   let answer = null;
   let answerAt = 0;
-
-  async function currentStars() {
-    if (!readStars) return null;
-    if (Date.now() - starsAt > STARS_TTL_MS) {
-      starsAt = Date.now();
-      // GitHub not answering is no reason to blank the screen: the last number stands.
-      try { stars = await readStars(); } catch (e) { log(`[live] ${e?.message || e}`); }
-    }
-    return stars;
-  }
 
   async function settings() {
     const { rows } = await pool.query(`select value from app_setting where key = 'live'`);
@@ -97,14 +85,12 @@ export function createLiveApi({ pool, config, log, fetch: fetchImpl }) {
   const together = (real, extra) => ({ count: real.count + extra.count, recent: [...real.recent, ...extra.recent].sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECENT) });
 
   return {
-    /** What the screen asks for every few seconds. */
+    /** What the screen asks for every second. */
     async show() {
       if (!answer || Date.now() - answerAt > ANSWER_TTL_MS) {
-        const [s, accounts, paper, given] = await Promise.all([settings(), people(), onPaper(), currentStars()]);
-        const stars = given && { count: given.count, recent: given.recent.map((r) => ({ id: `star-${r.name}`, name: `@${r.name}`, at: r.at })) };
+        const [s, accounts, paper, given] = await Promise.all([settings(), people(), onPaper(), stars.read(RECENT)]);
         answer = {
-          // Stars come from GitHub and nowhere else. `ask` tells the screen to read GitHub itself.
-          stars: stars || { count: 0, recent: [], ask: true },
+          stars: given,
           users: together(accounts, paper),
           settings: { themes: s.themes, themeSeconds: s.themeSeconds, idleSeconds: s.idleSeconds, nameSeconds: s.nameSeconds },
           now: s.now,
@@ -114,11 +100,18 @@ export function createLiveApi({ pool, config, log, fetch: fetchImpl }) {
       return json(answer);
     },
 
+    /** GitHub says that someone starred the repository, or took the star back. */
+    async github(request) {
+      const { status, message } = await stars.hear(request);
+      answer = null;
+      return json({ message }, status);
+    },
+
     /* ── The remote, behind the admin check in admin-api.js ── */
 
     async remote() {
-      const [s, paper, accounts] = await Promise.all([settings(), onPaper(), people()]);
-      return { settings: s, paper: paper.count, accounts: accounts.count, starsFromServer: !!readStars };
+      const [s, paper, accounts, github] = await Promise.all([settings(), onPaper(), people(), stars.connection()]);
+      return { settings: s, paper: paper.count, accounts: accounts.count, github };
     },
 
     /**
