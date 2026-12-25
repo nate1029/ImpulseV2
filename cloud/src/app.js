@@ -87,8 +87,10 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.get('/admin/api/feedback', (c) => admin.feedback(c.req.raw));
   app.get('/admin/api/live', (c) => admin.live(c.req.raw));
   app.post('/admin/api/live', (c) => admin.changeLive(c.req.raw));
-  app.post('/admin/api/live/entries', (c) => admin.addEntry(c.req.raw));
-  app.post('/admin/api/live/entries/remove', (c) => admin.removeEntries(c.req.raw));
+  app.post('/admin/api/live/paper', (c) => admin.addPaper(c.req.raw));
+  app.get('/admin/api/live/people', (c) => admin.livePeople(c.req.raw));
+  app.post('/admin/api/live/people/done', (c) => admin.tickPerson(c.req.raw));
+  app.post('/admin/api/live/paper/remove', (c) => admin.removePaper(c.req.raw));
   app.get('/admin/api/audit', (c) => admin.audit(c.req.raw));
   app.get('/admin/api/learning', (c) => admin.learning(c.req.raw));
 

@@ -13,19 +13,26 @@ it is not locked: anyone who has the address can open it.
    an **admin** account (admin console › Users › the person › role, or
    `ADMIN_EMAILS`). It stays signed in. Everyone else is turned away.
 
-The remote sets which designs take turns and how often, how long the screen
-waits before it plays an extra animation, and how long a new name stays large.
-It can put a design on the screen at once, and it is where people who register
-on paper are added.
+The remote has three parts:
+
+- **Add:** people who register on paper. A name is enough; contact and what they
+  wrote are optional and never leave the admin side.
+- **People:** everyone who registered, accounts and paper together, with their
+  contact and what they told us. Search, tick people off as done, remove a paper
+  entry, download the list.
+- **Screen:** which designs take turns and how often, how long the screen waits
+  before it plays an extra animation, how long a new name stays large, and
+  buttons to show a design or an extra at once.
 
 ## Where the numbers come from
 
-- **People:** the `"user"` table and the entries added by hand. Someone who signs
+- **People:** everyone in the `"user"` table (one account for the website and the
+  app, so both are always in step) and the paper entries, counted together. Someone who signs
   up on the website shows with their first name (`live_name`), unless they
   switched it off on the account page; the sign-up card says so. People who sign
   up in the app are counted, not named. Someone new is announced 20 seconds
   after signing up at the latest: until then the name may still be on its way.
-- **Stars:** the entries added by hand and GitHub, repository `nate1029/ImpulseV2` (`cloud/src/stars.js`,
+- **Stars:** only GitHub, never by hand: repository `nate1029/ImpulseV2` (`cloud/src/stars.js`,
   `website/src/lib/release.ts`). GitHub names the people behind the stars only
   to requests with a token. With `GITHUB_TOKEN` set, the server asks every 10
   seconds and the names show. Without it, the tablet asks for the bare number
@@ -39,11 +46,9 @@ Variables as `GITHUB_TOKEN`, for Production only, and redeploy.
 
 ## People who register on paper
 
-Type a first name on the remote and tap **+ User** or **+ Star**. They count on
-the screen like everyone else. They live in their own table, `live_entry`, with
-who added them and when: they have no account, so the admin console's numbers
-leave them out. Because stars can be added by hand, the screen says "Stars" and
-not "Stars on GitHub". A mistake goes away with **Remove**.
+They live in their own table, `paper_entry`, with who added them and when. They
+have no account, so the admin console's numbers and `"user"` never contain them;
+only the live screen counts both together, and the remote's list shows both.
 
 ## Change it
 

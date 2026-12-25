@@ -74,7 +74,7 @@ function state() {
 function take() {
   if (!answer) return
   const { stars, users } = answer
-  const all = stars.ask && github ? { count: github.count + stars.count, recent: [...github.recent, ...stars.recent] } : stars
+  const all = stars.ask && github ? github : stars
   real = { star: all.count, user: users.count }
   const people: Waiting[] = [...all.recent.map(p => ({ ...p, kind: 'star' as const })), ...users.recent.map(p => ({ ...p, kind: 'user' as const }))]
   const first = !theme
@@ -82,8 +82,8 @@ function take() {
     seen.add(p.id)
     if (!first && Date.now() - Date.parse(p.at) < NEWS_MS) queue.push(p)
   }
-  // Entries taken back on the remote are no longer waiting either.
-  queue = queue.filter(q => people.some(p => p.id === q.id) || !q.id.startsWith('hand-'))
+  // A paper entry taken back on the remote is no longer waiting either.
+  queue = queue.filter(q => people.some(p => p.id === q.id) || !q.id.startsWith('paper-'))
   names(people)
   if (first) go(answer.settings.themes[0])
   else if (!queue.length && performance.now() > busyUntil) settle()
@@ -200,7 +200,7 @@ function tick() {
 /** Everyone in the latest answer. */
 function* seenPeople(): Generator<Waiting> {
   if (!answer) return
-  for (const p of [...(answer.stars.ask && github ? github.recent : []), ...answer.stars.recent]) yield { ...p, kind: 'star' }
+  for (const p of answer.stars.ask && github ? github.recent : answer.stars.recent) yield { ...p, kind: 'star' }
   for (const p of answer.users.recent) yield { ...p, kind: 'user' }
 }
 

@@ -99,40 +99,52 @@ describe('the live screen and feedback', () => {
   });
 
   test('the remote is for admins, with the admin header', async () => {
-    for (const [path, init] of [['/admin/api/live', {}], ['/admin/api/feedback', {}]]) {
+    for (const [path, init] of [['/admin/api/live', {}], ['/admin/api/feedback', {}], ['/admin/api/live/people', {}]]) {
       assert.equal((await t.request(path, init)).status, 401);
       assert.equal((await t.request(path, { headers: t.bearer(member.token) })).status, 403);
       assert.equal((await t.request(path, { headers: t.bearer(owner.token) })).status, 200);
     }
-    for (const path of ['/admin/api/live', '/admin/api/live/entries', '/admin/api/live/entries/remove']) {
-      assert.equal((await t.json(path, { kind: 'star' }, { headers: write(member.token) })).status, 403);
-      assert.equal((await t.json(path, { kind: 'star' }, { headers: t.bearer(owner.token) })).status, 403, 'no header');
+    for (const path of ['/admin/api/live', '/admin/api/live/paper', '/admin/api/live/paper/remove', '/admin/api/live/people/done']) {
+      assert.equal((await t.json(path, { name: 'x' }, { headers: write(member.token) })).status, 403);
+      assert.equal((await t.json(path, { name: 'x' }, { headers: t.bearer(owner.token) })).status, 403, 'no header');
     }
-    assert.equal((await t.pool.query('select count(*)::int as n from live_entry')).rows[0].n, 0);
+    assert.equal((await t.pool.query('select count(*)::int as n from paper_entry')).rows[0].n, 0);
   });
 
-  test('people added by hand count on the screen like everyone else, are no accounts, and can be taken back', async () => {
-    const add = (body) => t.json('/admin/api/live/entries', body, { headers: write(owner.token) });
-    const remove = (body) => t.json('/admin/api/live/entries/remove', body, { headers: write(owner.token) });
-    assert.equal((await add({ kind: 'robot' })).status, 400);
-    await add({ kind: 'star', name: 'Ravi' });
-    await add({ kind: 'user', name: '  Zed <b>Long</b> ' });
-    await add({ kind: 'user' });
+  test('people who registered on paper count on the screen, are no accounts, and only their first name shows', async () => {
+    const add = (body) => t.json('/admin/api/live/paper', body, { headers: write(owner.token) });
+    await add({ name: 'Zed  Longname', contact: '98000 00000', message: 'I liked the simulator', kind: 'star' });
+    assert.equal((await (await add({})).json()).added, '');
     const live = await show();
-    assert.deepEqual([live.stars.count, live.users.count], [1, 4]);
+    assert.deepEqual([live.stars.count, live.stars.recent.length, live.users.count], [0, 0, 4], 'nothing by hand ever adds a star');
     assert.deepEqual(live.users.recent.slice(0, 2).map((r) => r.name), [null, 'Zed'], 'no name is not given one');
-    assert.ok(!('demo' in live));
+    for (const secret of ['Longname', '98000', 'simulator']) assert.ok(!JSON.stringify(live).includes(secret), `leaks ${secret}`);
     const overview = await (await t.request('/admin/api/overview', { headers: t.bearer(owner.token) })).json();
     assert.equal(overview.totals.users, 2, 'accounts are only accounts');
-    const { entries } = await (await t.request('/admin/api/live', { headers: t.bearer(owner.token) })).json();
-    assert.deepEqual([entries.stars, entries.users, entries.latest.map((e) => e.name)], [1, 2, [null, 'Zed', 'Ravi']]);
-    assert.equal((await remove({})).status, 400);
-    assert.equal((await remove({ id: 'hand-1 or 1=1' })).status, 400);
-    const one = await (await remove({ id: entries.latest[0].id })).json();
-    assert.deepEqual([one.entries.stars, one.entries.users], [1, 1]);
-    const none = await (await remove({ all: true })).json();
-    assert.deepEqual([none.entries.stars, none.entries.users], [0, 0]);
-    assert.deepEqual([(await show()).users.count, (await t.pool.query('select count(*)::int as n from "user"')).rows[0].n], [2, 2]);
+  });
+
+  test('the list has everyone with their data, and people can be ticked off', async () => {
+    const list = async (q = '') => (await t.request(`/admin/api/live/people${q}`, { headers: t.bearer(owner.token) })).json();
+    const post = (path, body) => t.json(`/admin/api/live/${path}`, body, { headers: write(owner.token) });
+    const all = await list();
+    assert.equal(all.total, 4);
+    assert.deepEqual(all.people.map((p) => p.source), ['paper', 'paper', 'account', 'account']);
+    const { name, contact, message, done } = all.people[1];
+    assert.deepEqual({ name, contact, message, done }, { name: 'Zed Longname', contact: '98000 00000', message: 'I liked the simulator', done: false });
+    assert.deepEqual((await list('?q=MEMBER@')).people.map((p) => p.contact), ['member@impulse.test']);
+    assert.equal((await list('?q=%25')).total, 0, 'a % is only a %');
+    assert.equal((await list('?from=paper')).total, 2);
+    assert.equal((await post('people/done', { id: member.user.id, done: true })).status, 200);
+    assert.equal((await post('people/done', { id: all.people[1].id, done: true })).status, 200);
+    assert.equal((await list('?left=1')).total, 2);
+    await post('people/done', { id: member.user.id, done: false });
+    assert.equal((await list('?left=1')).total, 3);
+    assert.equal((await post('people/done', { id: 'paper-999', done: true })).status, 404);
+    for (const id of [member.user.id, 'paper-1 or 1=1', undefined]) assert.equal((await post('paper/remove', { id })).status, 404, 'only paper entries');
+    assert.equal((await (await post('paper/remove', { id: all.people[0].id })).json()).paper, 1);
+    assert.equal((await list()).total, 3);
+    assert.equal((await t.pool.query('select count(*)::int as n from "user"')).rows[0].n, 2);
+    await post('paper/remove', { id: all.people[1].id });
   });
 
   test('settings are checked, kept, and reach the screen', async () => {

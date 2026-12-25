@@ -389,19 +389,33 @@ export function createAdminApi({ pool, auth, settings, budget, config, live }) {
       if (!patch.now) await audit(who.admin.id, 'live.settings', null, patch);
       return json({ ok: true, ...(await live.remote()) });
     },
-    async addEntry(request) {
+    async addPaper(request) {
       const who = await adminFrom(request, { write: true });
       if (who.error) return who.error;
-      const done = await live.addEntry(await body(request), who.admin.id);
-      return done.problem ? fail(400, done.problem) : json({ ok: true, added: done.name, ...(await live.remote()) });
+      const { name } = await live.addPaper(await body(request), who.admin.id);
+      return json({ ok: true, added: name, ...(await live.remote()) });
     },
-    async removeEntries(request) {
+    async removePaper(request) {
       const who = await adminFrom(request, { write: true });
       if (who.error) return who.error;
-      const done = await live.removeEntries(await body(request));
-      if (done.problem) return fail(400, done.problem);
-      await audit(who.admin.id, 'live.remove-entries', null, { removed: done.removed });
+      const id = (await body(request))?.id;
+      const done = await live.removePaper(id);
+      if (done.problem) return fail(404, done.problem);
+      await audit(who.admin.id, 'live.remove-paper', null, { id });
       return json({ ok: true, ...(await live.remote()) });
+    },
+    async livePeople(request) {
+      const who = await adminFrom(request);
+      if (who.error) return who.error;
+      const q = new URL(request.url).searchParams;
+      return json(await live.everyone({ q: q.get('q') || '', from: q.get('from') || '', left: q.get('left') === '1', page: Math.max(0, Math.floor(Number(q.get('page')) || 0)) }));
+    },
+    async tickPerson(request) {
+      const who = await adminFrom(request, { write: true });
+      if (who.error) return who.error;
+      const b = await body(request);
+      const done = await live.tick(b?.id, b?.done);
+      return done.problem ? fail(404, done.problem) : json({ ok: true });
     },
 
     async audit(request) {

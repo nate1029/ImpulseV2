@@ -112,6 +112,16 @@ build fails, the version before it keeps running.
 - [ ] Render service suspended, later deleted; the partner's two websites taken
       down or sent on
 
+### The live screen and feedback, once merged
+
+- [ ] After the merge: Vercel's build ran `006_live_feedback.sql` (the tables
+      `feedback` and `paper_entry` exist) and `/v1/live` answers
+- [ ] The partner's account is an admin (they sign in on the website once, then
+      admin console › Users › the person › role): the remote needs it
+- [ ] `GITHUB_TOKEN` in Vercel, Production, then redeploy ([LIVE.md](LIVE.md)):
+      names of people who star
+- [ ] `/live/` tried on the real tablet and `/live/remote/` on a real phone
+
 ## 6. Next
 
 1. Finish section 5. The address is inside the released app: keep it working.
@@ -146,7 +156,7 @@ build fails, the version before it keeps running.
 | 2026-12 | Changed: website, server and admin console are one Vercel project on one address. No Render | one host, one address, one sign-in; nothing falls asleep |
 | 2026-12 | Changed: problem reports and privacy questions go to `nate1029/ImpulseV2`; deleting an account goes through the contact form | the partner's repository is not where the app lives; an issue is public |
 | 2026-12 | The live screen shows the first name of whoever signs up on the website, says so on the sign-up card, and can be switched off on the account page | the partner's decision |
-| 2026-12 | People who register on paper are added by hand and count on the live screen, in a table of their own | they are real people without an account |
+| 2026-12 | People who register on paper are added by hand, in a table of their own (`paper_entry`), and count on the live screen; stars come only from GitHub | they are real people without an account; a star is a star on GitHub |
 | 2026-12 | Feedback says whose words it is: their own, suggested by the website, or suggested and changed | a suggested sentence is a weaker answer than an own one |
 | 2026-12 | The app's small animations, chosen by the partner; the status is a stack of two lines | still one status, now with what came before |
 
@@ -157,7 +167,7 @@ Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 - **2026-12-25** A live screen at `/live/` with five designs, its remote at
   `/live/remote/`, feedback while signing up with a page for it in the admin
   console, and new small animations in the app. Database file `006`. Checked with
-  a test database and a stand-in for Supabase (95 server tests), in Chrome at
+  a test database and a stand-in for Supabase (96 server tests), in Chrome at
   tablet and phone sizes; not on a real tablet, and not with a GitHub token on the server.
 - **2026-12-25** One logo everywhere: the loop with the dot (`website/brand/`) is
   now also the app's icon, the mark in the app's sidebar, the admin console's

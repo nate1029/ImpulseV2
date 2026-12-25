@@ -16,16 +16,22 @@ create index if not exists feedback_time on feedback (created_at desc);
 -- the person switched it off.
 alter table "user" add column if not exists live_name text;
 
--- People and stars added by hand from the live screen's remote, for those who
--- register on paper. They count on the live screen; they are not accounts, so
--- the admin console's numbers leave them out.
-create table if not exists live_entry (
+-- People who registered on paper, added by hand from the live screen's remote.
+-- They count on the live screen and are no accounts: everyone with an account is
+-- in "user", whether they signed up on the website or in the app.
+create table if not exists paper_entry (
   id bigserial primary key,
-  kind text not null check (kind in ('star', 'user')),
-  name text not null default '' check (char_length(name) <= 24),
+  name text not null default '' check (char_length(name) <= 60),
+  contact text not null default '' check (char_length(contact) <= 120),
+  message text not null default '' check (char_length(message) <= 1000),
+  done_at timestamptz,
   added_by text references "user"(id) on delete set null,
   created_at timestamptz not null default now()
 );
+create index if not exists paper_entry_time on paper_entry (created_at desc);
+
+-- Ticked off in the remote's list of everyone who registered.
+alter table "user" add column if not exists done_at timestamptz;
 
 alter table feedback enable row level security;
-alter table live_entry enable row level security;
+alter table paper_entry enable row level security;
