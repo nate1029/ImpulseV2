@@ -1,10 +1,11 @@
 /* The way in: one card, in a dialog or on its own page. */
-.auth-dialog { width: min(440px, 100% - 24px); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0; border-radius: var(--r-window); background: none; color: inherit; overflow: auto; }
+.auth-dialog { width: fit-content; max-width: calc(100% - 24px); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0; border-radius: var(--r-window); background: none; color: inherit; overflow: auto; }
 .auth-dialog::backdrop { background: color-mix(in srgb, var(--coal) 62%, transparent); backdrop-filter: blur(5px); }
 .auth-dialog[open] { animation: rise var(--v-slow) var(--v-ease-out); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .auth-page { display: grid; place-items: center; min-height: calc(100svh - 65px); padding: 28px 12px 56px; }
-.auth-page .card { width: min(440px, 100%); }
+.card { width: min(440px, 100vw - 24px); }
+.card.wide { width: min(900px, 100vw - 24px); }
 
 .card { position: relative; border: 1px solid var(--v-line-strong); border-radius: var(--r-window); color: var(--v-text); font: 400 16px/1.55 var(--v-sans); background: var(--v-raised); box-shadow: var(--v-shadow); overflow: hidden; }
 .card-in { padding: 20px 30px 26px; }
@@ -34,4 +35,21 @@
 .fine a { color: var(--v-text-2); text-decoration: underline; text-underline-offset: 2px; }
 .error { margin-top: 16px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--v-bad) 35%, var(--v-line)); border-radius: 10px; color: var(--v-bad); font-size: 14px; line-height: 1.45; }
 
-@media (max-width: 480px) { .card-in { padding: 18px 20px 22px; } .card-mark { padding: 22px 20px 0; } }
+/* Signing up has two sides: the way in, and a few words for us. */
+.wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); }
+.card-tell { padding: 30px; background: #dcebfb; }
+.card-tell h2 { font-size: 21px; line-height: 1.15; font-weight: 750; letter-spacing: -0.03em; }
+.card-tell h2 small { margin-left: 5px; color: var(--v-text-3); font-size: 14.5px; font-weight: 500; letter-spacing: 0; }
+.ask { margin: 14px 0 7px; color: var(--v-text-2); font-size: 14.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chips button { min-height: 38px; padding: 0 13px; border: 1px solid #8fa9c4; border-radius: 99px; background: none; color: var(--v-text); font-size: 14.5px; cursor: pointer; }
+.chips button:hover { background: #fff; }
+.chips button[aria-pressed='true'] { border-color: var(--coal); background: var(--coal); color: #fff; }
+.words { display: grid; justify-items: start; gap: 10px; margin-top: 18px; }
+.words textarea { height: auto; padding: 12px 14px; background: #fff; font-size: 16px; line-height: 1.45; resize: vertical; }
+.agree { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; padding: 6px 0; font-size: 14.5px; line-height: 1.4; cursor: pointer; }
+.agree input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--coal); }
+[data-up][hidden] { display: none; }
+
+@media (max-width: 820px) { .card.wide { grid-template-columns: minmax(0, 1fr); width: min(480px, 100vw - 24px); } }
+@media (max-width: 480px) { .card-tell { padding: 22px 20px; } .card-in { padding: 18px 20px 22px; } .card-mark { padding: 22px 20px 0; } }

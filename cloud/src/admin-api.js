@@ -13,9 +13,9 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { 'c
 const fail = (status, message) => json({ error: message }, status);
 
 /**
- * @param {{ pool, auth, settings, budget, config }} deps
+ * @param {{ pool, auth, settings, budget, config, live }} deps
  */
-export function createAdminApi({ pool, auth, settings, budget, config }) {
+export function createAdminApi({ pool, auth, settings, budget, config, live }) {
   async function adminFrom(request, { write = false } = {}) {
     const session = await auth.api.getSession({ headers: request.headers }).catch(() => null);
     const user = session?.user;
@@ -354,6 +354,68 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
       );
       const s = await settings.get();
       return json({ days, total: totals.total, users: totals.users, byAgent: totals.by_agent, enabled: !!s.learningEnabled, signatures });
+    },
+
+    /** What people told us, newest first, each with who said it. */
+    async feedback(request) {
+      const who = await adminFrom(request);
+      if (who.error) return who.error;
+      const before = Number(new URL(request.url).searchParams.get('before')) || null;
+      const { rows } = await pool.query(
+        `select f.id, f.message, f.topics, f.origin, f.source, f.created_at, u.id as user_id, u.name, u.email, u.image, count(*) over ()::int as total
+         from feedback f join "user" u on u.id = f.user_id ${before ? 'where f.id < $1' : ''} order by f.id desc limit 200`,
+        before ? [before] : [],
+      );
+      return json({
+        total: rows[0]?.total || 0,
+        feedback: rows.map((r) => ({
+          id: r.id, message: r.message, topics: r.topics, origin: r.origin, source: r.source, at: new Date(r.created_at).toISOString(),
+          user: { id: r.user_id, name: r.name, email: r.email, image: r.image },
+        })),
+      });
+    },
+
+    /* The live screen's remote (website/live/remote/). */
+    async live(request) {
+      const who = await adminFrom(request);
+      return who.error || json(await live.remote());
+    },
+    async changeLive(request) {
+      const who = await adminFrom(request, { write: true });
+      if (who.error) return who.error;
+      const patch = await body(request);
+      const done = await live.change(patch, who.admin.id);
+      if (done.problem) return fail(400, done.problem);
+      if (!patch.now) await audit(who.admin.id, 'live.settings', null, patch);
+      return json({ ok: true, ...(await live.remote()) });
+    },
+    async addPaper(request) {
+      const who = await adminFrom(request, { write: true });
+      if (who.error) return who.error;
+      const { name } = await live.addPaper(await body(request), who.admin.id);
+      return json({ ok: true, added: name, ...(await live.remote()) });
+    },
+    async removePaper(request) {
+      const who = await adminFrom(request, { write: true });
+      if (who.error) return who.error;
+      const id = (await body(request))?.id;
+      const done = await live.removePaper(id);
+      if (done.problem) return fail(404, done.problem);
+      await audit(who.admin.id, 'live.remove-paper', null, { id });
+      return json({ ok: true, ...(await live.remote()) });
+    },
+    async livePeople(request) {
+      const who = await adminFrom(request);
+      if (who.error) return who.error;
+      const q = new URL(request.url).searchParams;
+      return json(await live.everyone({ q: q.get('q') || '', from: q.get('from') || '', left: q.get('left') === '1', page: Math.max(0, Math.floor(Number(q.get('page')) || 0)) }));
+    },
+    async tickPerson(request) {
+      const who = await adminFrom(request, { write: true });
+      if (who.error) return who.error;
+      const b = await body(request);
+      const done = await live.tick(b?.id, b?.done);
+      return done.problem ? fail(404, done.problem) : json({ ok: true });
     },
 
     async audit(request) {

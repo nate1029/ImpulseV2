@@ -49,6 +49,8 @@ does not work there, and it never touches the real database.
 | `src/lib/release.ts` | Finds the newest release and its installers |
 | `privacy/`, `markdown.ts` | The privacy page: the repository's `PRIVACY.md`, turned into HTML by the build |
 | `public/admin/` | The admin console, plain files |
+| `live/`, `src/live.ts`, `src/live/` | The live screen and its five designs; `live/remote/`, `src/remote.ts` its remote. Not linked anywhere: [docs/LIVE.md](../docs/LIVE.md) |
+| `src/kit/welcome.ts`, `suggest.ts` | The feedback questions while signing up, and "Write it for me" |
 | `api/index.js`, `vercel.json` | The server on this address |
 | `src/lib/panel.ts`, `pixels.ts` | The large sign: 5 × 7 letters and small pictures |
 | `src/lib/flip.ts`, `pictures.ts`, `signs.ts` | The finer sign in the footer |

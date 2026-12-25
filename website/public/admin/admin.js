@@ -341,6 +341,52 @@ async function requests(main, query) {
       : h('p', { class: 'empty', text: status === 'open' ? 'No open requests.' : 'Nothing here.' })));
 }
 
+/* ─────────────── Feedback ─────────────── */
+
+const ORIGIN = { own: 'Own words', suggested: 'Written for them', edited: 'Written for them, then changed' };
+
+/** A spreadsheet of everything. A cell that starts like a formula gets a quote in front, so it stays text. */
+async function downloadFeedback() {
+  const all = [];
+  for (let before = ''; ;) {
+    const { feedback } = await get(`/feedback${before}`);
+    all.push(...feedback);
+    if (feedback.length < 200) break;
+    before = `?before=${feedback.at(-1).id}`;
+  }
+  const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+  const lines = [['When', 'Name', 'Email', 'About them', 'Feedback', 'Who wrote it', 'Where'], ...all.map((f) => [f.at, f.user.name, f.user.email, f.topics.join(', '), f.message, ORIGIN[f.origin], f.source === 'sign-up' ? 'Signing up' : 'Account page'])];
+  const url = URL.createObjectURL(new Blob(['\ufeff', lines.map((l) => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+  h('a', { href: url, download: `impulse-feedback-${new Date().toISOString().slice(0, 10)}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+async function feedback(main) {
+  const data = await get('/feedback');
+  const tbody = h('tbody');
+  const add = (list) => tbody.append(...list.map((f) => h('tr', {},
+    h('td', {}, h('a', { href: `#/users/${f.user.id}` }, person(f.user))),
+    h('td', { style: 'white-space:pre-line;max-width:52ch' }, f.message),
+    h('td', {}, h('div', { style: 'display:flex;flex-wrap:wrap;gap:4px' }, f.topics.map((t) => h('span', { class: 'tag', style: 'white-space:nowrap', text: t })))),
+    h('td', { class: 'muted', text: ORIGIN[f.origin] }),
+    h('td', { class: 'muted nowrap', title: when(f.at), text: ago(f.at) }))));
+  add(data.feedback);
+  let oldest = data.feedback.at(-1)?.id;
+  const more = h('button', {
+    type: 'button', class: 'btn small', hidden: data.feedback.length < 200, onclick: async () => {
+      const page = await get(`/feedback?before=${oldest}`);
+      add(page.feedback);
+      oldest = page.feedback.at(-1)?.id;
+      more.hidden = page.feedback.length < 200;
+    },
+  }, 'Load older');
+  const save = h('button', { type: 'button', class: 'btn', onclick: () => downloadFeedback().catch((e) => toast(e.message, true)) }, 'Download as a spreadsheet');
+  main.replaceChildren(pageHead('Feedback', `${whole.format(data.total)} so far, from signing up and from the account page.`, data.total ? save : null),
+    h('section', { class: 'panel' }, data.feedback.length
+      ? h('div', {}, h('table', {}, h('thead', {}, h('tr', {}, ['Who', 'What they said', 'About them', 'Whose words', 'When'].map((c) => h('th', { text: c })))), tbody), h('div', { class: 'pager' }, h('span'), more))
+      : h('p', { class: 'empty', text: 'Nothing yet. People can write to us while they sign up and on their account page.' })));
+}
+
 /* ─────────────── Settings ─────────────── */
 
 async function settings(main) {
@@ -560,6 +606,7 @@ async function route() {
     if (section === 'users' && parts[1]) await userDetail(main, parts[1], query);
     else if (section === 'users') await users(main, query);
     else if (section === 'requests') await requests(main, query);
+    else if (section === 'feedback') await feedback(main);
     else if (section === 'settings') await settings(main);
     else if (section === 'audit') await audit(main);
     else if (section === 'learning') await learning(main, query);

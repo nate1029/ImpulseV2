@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin · Impulse</title>
   <meta name="robots" content="noindex">
-  <link rel="icon" href="/admin/mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/admin/impulse.css">
   <link rel="stylesheet" href="/admin/admin.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" integrity="sha384-rwykjmWNwVxboyFmvK9OXN0wj9hnMHA2aAHtits54DuACyCq0M2PrSNxhRb+hvXT" crossorigin="anonymous"></script>
@@ -15,15 +15,17 @@
   <div class="shell" id="shell" hidden>
     <nav class="rail" aria-label="Admin">
       <div class="rail-brand">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="2 12 6 12 9 3 15 21 18 12 22 12" /></svg>
+        <svg viewBox="166 166 692 692" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"><path d="M512 826.7A314.7 314.7 0 0 0 805 397.2"/><path d="M667 238.2A314.7 314.7 0 0 0 197.3 512C197.3 610 239.5 689.2 320.3 689.2C456.8 689.2 617.7 524.2 696.4 394.8"/></g><circle cx="753" cy="302.3" r="62" fill="currentColor"/></svg>
         <span class="label">Impulse admin</span>
       </div>
       <a href="#/overview" data-nav="overview">Overview</a>
       <a href="#/users" data-nav="users">Users</a>
       <a href="#/requests" data-nav="requests">Requests <span class="count" id="requestCount" hidden></span></a>
+      <a href="#/feedback" data-nav="feedback">Feedback</a>
       <a href="#/settings" data-nav="settings">Settings</a>
       <a href="#/learning" data-nav="learning">Learning</a>
       <a href="#/audit" data-nav="audit">Audit log</a>
+      <a href="/live/remote/">Live screen ↗</a>
       <div class="rail-foot">
         <span class="rail-who" id="who"></span>
         <button type="button" class="btn ghost small" id="signOut">Sign out</button>

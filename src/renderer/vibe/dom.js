@@ -87,7 +87,7 @@ export const fmtCredits = (v) => {
 let toastTimer = null;
 /** A short message at the bottom; `action` adds one button (e.g. Undo). */
 export function toast(message, { action = null, duration = 3200 } = {}) {
-  document.querySelector('.v-toast')?.remove();
+  for (const old of document.querySelectorAll('.v-toast')) old.remove();
   clearTimeout(toastTimer);
   const el = h('div', { class: 'v-toast', role: 'status', 'aria-live': 'polite' }, h('span', { text: message }));
   if (action) {
@@ -98,7 +98,9 @@ export function toast(message, { action = null, duration = 3200 } = {}) {
   }
   document.body.append(el);
   toastTimer = setTimeout(() => {
-    el.remove();
+    // It leaves the way it came.
+    el.setAttribute('data-leaving', '');
+    setTimeout(() => el.remove(), 220);
     action?.expire?.();
   }, duration);
   return el;

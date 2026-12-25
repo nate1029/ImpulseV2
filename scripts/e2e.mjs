@@ -363,6 +363,44 @@ try {
     await waitFor(`window.simManager.canvas.parts.length === 1 && !window.simManager.canvas.wires.length`, 5000, 'an empty canvas for the next chat');
   });
 
+  await step('the chat scrolls along with an answer, until the person scrolls', async () => {
+    const s = `document.querySelector('.v-scroll')`;
+    const left = `Math.round(${s}.scrollHeight - ${s}.scrollTop - ${s}.clientHeight)`;
+    const long = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} says something about resistors, pins and light.`).join('\\n\\n');
+    const ask = async (text) => {
+      await evaluate(`(() => { const f = document.querySelector('.v-composer textarea.v-input'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+      await waitFor(`!!document.querySelector('.v-now')`, 3000, 'the working agent');
+      await sleep(300);
+      await inMain(`global.__e2eFinish({ success: true, data: { response: "${long}", usage: {} } })`);
+      await waitFor(`!!document.querySelector('.v-ink') && ${s}.scrollHeight > ${s}.clientHeight * 2`, 3000, 'the long answer');
+    };
+    const wheel = async (deltaY) => {
+      const at = await evaluate(`(() => { const r = ${s}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at[0], y: at[1], deltaX: 0, deltaY });
+    };
+    await evaluate(`window.impulse.shell.newChat(); document.querySelector('[data-mode="learn"]').click()`);
+    await ask('Tell me a lot');
+    await sleep(700);
+    if (await evaluate(left) < 200) throw new Error('jumped to the end instead of following the words');
+    await waitFor(`${left} < 3 && !document.querySelector('.v-ink')`, 12000, 'the end of the answer in view');
+    // A second answer: the person scrolls up in the middle of it.
+    await ask('And more');
+    await sleep(600);
+    await wheel(-400);
+    await sleep(400);
+    const stayed = await evaluate(`${s}.scrollTop`);
+    await waitFor(`!document.querySelector('.v-ink')`, 12000, 'the whole answer');
+    if (Math.abs(await evaluate(`${s}.scrollTop`) - stayed) > 2) throw new Error('moved although the person had scrolled');
+    // Back at the end, it follows again; and so it does after sending.
+    await wheel(100000);
+    await waitFor(`${left} < 3`, 3000, 'the end');
+    await wheel(-3000);
+    await sleep(300);
+    await ask('Once more');
+    await waitFor(`${left} < 3 && !document.querySelector('.v-ink')`, 12000, 'the end again after sending');
+    await evaluate(`document.querySelector('[data-mode="build"]').click(); window.impulse.shell.newChat()`);
+  });
+
   // Boards are set directly: their cores need not be installed here.
   await step('the simulator follows the chosen board, whatever board the wiring comes back with', async () => {
     const board = (fqbn) => evaluate(`window.state.selectedBoard = ${JSON.stringify(fqbn)}; window.dispatchEvent(new CustomEvent('impulse:board-changed', { detail: { fqbn: ${JSON.stringify(fqbn)} } }))`);

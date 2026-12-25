@@ -78,6 +78,7 @@
     --v-slow: 320ms;
     --v-ease-out: cubic-bezier(0, 0, 0.2, 1);
     --v-ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --v-ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
     --v-side-w: 252px;
     --v-bench-w: 44%;
 }
@@ -99,6 +100,9 @@ body { background: var(--v-canvas); }
 /* Zero-specificity reset: each button's own class sets its colour. */
 :where(.vibe-root, .v-dialog, .v-pop, .v-toast) button { font: inherit; color: inherit; }
 .vibe-root :focus-visible, .v-dialog :focus-visible, .v-pop :focus-visible { outline: 2px solid var(--v-focus); outline-offset: 2px; }
+
+/* Select all takes the conversation, not the names of the buttons round it. */
+.v-side, .v-top, .v-launch, .v-dock-row, .v-dock-foot, .v-composer-row { user-select: none; -webkit-user-select: none; }
 
 /* Every icon has a size, even where a rule forgets one. */
 :where(.v-ico) { width: 16px; height: 16px; flex: none; }
@@ -146,7 +150,9 @@ body { background: var(--v-canvas); }
     transition: background var(--v-fast) var(--v-ease-out), border-color var(--v-fast) var(--v-ease-out), transform 90ms;
 }
 .v-btn:hover { background: var(--v-raised-2); }
-.v-btn:active { transform: translateY(0.5px); }
+/* Buttons go down a little, like a key. */
+.v-btn:active:not(:disabled) { transform: translateY(2px); }
+:is(.v-board-action, .v-board-chip, .v-icon-btn, .v-side-action, .v-folder-chip, .v-launch-row):active:not(:disabled) { translate: 0 1.5px; }
 .v-btn:disabled { opacity: 0.45; cursor: default; }
 .v-btn.primary { background: var(--v-primary-bg); border-color: var(--v-primary-bg); color: var(--v-primary-fg); }
 .v-btn.primary:hover { background: color-mix(in srgb, var(--v-primary-bg) 86%, var(--v-canvas)); }
@@ -189,7 +195,7 @@ body { background: var(--v-canvas); }
 .vibe-root[data-side="closed"] .v-side { margin-left: calc(-1 * var(--v-side-w)); }
 .v-side-head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 10px 0 14px; }
 .v-brand { display: flex; align-items: center; gap: 9px; color: var(--v-text-2); }
-.v-brand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.v-brand svg { width: 18px; height: 18px; color: var(--v-text); }
 
 .v-side-actions { display: grid; gap: 2px; padding: 4px 8px 10px; }
 .v-side-action {
@@ -358,10 +364,14 @@ body { background: var(--v-canvas); }
 .v-update:hover { background: var(--v-hover); color: var(--v-text); }
 
 /* Build | Learn */
-.v-switch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 4px; background: var(--v-panel); border: 1px solid var(--v-line); }
+.v-switch { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: 4px; background: var(--v-panel); border: 1px solid var(--v-line); }
 .v-switch button { height: 24px; padding: 0 10px; border: 0; border-radius: 3px; background: transparent; color: var(--v-text-3); font-size: 12px; font-weight: 500; cursor: pointer; }
 .v-switch button:hover { color: var(--v-text); }
-.v-switch button[aria-pressed="true"] { background: var(--v-raised-2); color: var(--v-white); box-shadow: 0 0 0 1px var(--v-line); }
+.v-switch button[aria-pressed="true"] { color: var(--v-white); }
+.v-switch button { position: relative; transition: color var(--v-state); }
+/* The mark behind the pressed button slides to the other one (motion.js › slideSwitch). */
+.v-switch::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 0; width: var(--v-wide, 0); border-radius: 3px; background: var(--v-raised-2); box-shadow: 0 0 0 1px var(--v-line); transform: translateX(var(--v-at, 2px)); }
+.v-switch[data-placed]::before { transition: transform 300ms var(--v-ease-spring), width 300ms var(--v-ease-spring); }
 
 /* The stage: the conversation (or the empty state) over the character field. */
 .v-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
@@ -501,20 +511,73 @@ body { background: var(--v-canvas); }
 .v-steps-toggle svg { width: 12px; height: 12px; transition: transform var(--v-state) var(--v-ease-out); }
 .v-steps-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 
-/* The signal line under a working answer: one impulse travelling the width. */
-.v-signal { position: relative; height: 2px; border-radius: 1px; background: var(--v-line); overflow: hidden; width: min(240px, 60%); }
-.v-signal::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -30%;
-    width: 30%;
-    height: 100%;
-    border-radius: 1px;
-    background: linear-gradient(90deg, transparent, var(--v-led-amber), transparent);
-    animation: v-signal 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+/* ── Working (motion.js): discs that turn over, and the words beside them ── */
+.v-working { display: flex; align-items: flex-end; gap: 11px; }
+.v-working > .v-label { color: var(--v-text-3); line-height: 20px; }
+.v-discs16 { display: grid; grid-template-columns: repeat(4, 3.5px); gap: 1.5px; flex: none; margin-bottom: 1.5px; }
+.v-discs16 i, .v-discs i { aspect-ratio: 1; border-radius: 50%; background: var(--v-line-strong); transition: transform 280ms, background 10ms 140ms; }
+:is(.v-discs16, .v-discs) i.on { background: rgb(var(--v-field-peak)); transform: rotate3d(1, 1, 0, 180deg); }
+.v-stack { display: grid; }
+.v-now, .v-before { font-size: 13.5px; line-height: 20px; }
+/* A soft light passes over the words. */
+.v-now {
+    background: linear-gradient(90deg, var(--v-text-3) 0 38%, var(--v-white) 50%, var(--v-text-3) 62%) 0 0 / 260% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: v-shine 2.1s linear infinite;
 }
-@keyframes v-signal { to { left: 100%; } }
+@keyframes v-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.v-stack:has(.v-before) .v-now { animation: v-shine 2.1s linear infinite, v-step-in 420ms var(--v-ease-spring); }
+.v-before { color: var(--v-text-3); opacity: 0.55; animation: v-step-up 420ms var(--v-ease-spring); }
+@keyframes v-step-in { from { opacity: 0; translate: 0 14px; } }
+@keyframes v-step-up { from { opacity: 1; translate: 0 20px; } }
+
+.v-discs { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; width: 100%; max-width: 264px; }
+
+/* An answer's words arrive in blue and dry to the text colour. */
+.v-ink { animation: v-ink 1.1s linear backwards; }
+@keyframes v-ink { 0% { opacity: 0; color: rgb(var(--v-ink-from)); } 22% { opacity: 1; color: rgb(var(--v-ink-from)); } }
+:root { --v-ink-from: var(--v-field-peak); }
+.v-ink-block { animation: v-fade 700ms 300ms var(--v-ease-out) backwards; }
+
+/* It worked: the light comes on and sends out one ring. */
+.v-led[data-lit] { animation: v-lit 1s var(--v-ease-out); }
+@keyframes v-lit {
+    0% { background: var(--v-line-strong); box-shadow: 0 0 0 0 color-mix(in srgb, var(--v-led-green) 60%, transparent); }
+    20% { background: var(--v-led-green); box-shadow: 0 0 0 0 color-mix(in srgb, var(--v-led-green) 60%, transparent); }
+    100% { box-shadow: 0 0 0 13px transparent; }
+}
+
+/* While Impulse works, a light travels round the message box. */
+@property --v-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.vibe-root .v-composer[data-working] {
+    border-color: transparent;
+    background: linear-gradient(var(--v-raised), var(--v-raised)) padding-box,
+        conic-gradient(from var(--v-angle), var(--v-line-strong) 0 70%, rgb(var(--v-field-peak)) 90%, var(--v-line-strong)) border-box;
+    animation: v-round 2.4s linear infinite;
+}
+@keyframes v-round { to { --v-angle: 360deg; } }
+
+/* Ideas rolling through the empty box. They stand where the placeholder is. */
+.v-ideas { position: absolute; top: 14px; left: 16px; right: 16px; height: 22px; overflow: hidden; pointer-events: none; color: var(--v-text-3); font: 400 14.5px/22px var(--v-sans); }
+.v-ideas span { position: absolute; inset: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-input[data-ideas]::placeholder { color: transparent; }
+
+/* A number whose digits roll. */
+.v-roll { display: inline-flex; height: 1.2em; line-height: 1.2; overflow: hidden; white-space: pre; }
+.v-roll b { display: block; font-weight: inherit; }
+.v-roll i { display: block; font-style: normal; height: 1.2em; }
+
+/* Opening Impulse: the mark draws itself once. Clicks go through it. */
+.v-opening { position: fixed; inset: 0; z-index: 6000; display: grid; place-content: center; background: var(--v-canvas); color: var(--v-white); pointer-events: none; animation: v-opened 260ms 1050ms var(--v-ease-in) forwards; }
+.v-opening svg { width: 76px; height: 76px; }
+.v-opening path { stroke-dasharray: 100; animation: v-draw-mark 760ms cubic-bezier(0.6, 0, 0.2, 1) backwards; }
+.v-opening path + path { animation-delay: 110ms; }
+.v-opening circle { transform-box: fill-box; transform-origin: center; animation: v-dot 380ms 760ms var(--v-ease-spring) backwards; }
+@keyframes v-draw-mark { from { stroke-dashoffset: 100; } }
+@keyframes v-dot { from { transform: scale(0); } 70% { transform: scale(1.25); } }
+@keyframes v-opened { to { opacity: 0; } }
 
 .v-card {
     border: 1px solid var(--v-line);
@@ -544,7 +607,6 @@ body { background: var(--v-canvas); }
 /* A compile or upload: stage, upload percentage, the last lines, the summary. */
 .v-build-stage { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; min-height: 16px; }
 .v-build-stage .v-label { white-space: nowrap; }
-.v-build-meter { width: 100%; max-width: 220px; }
 .v-build-log { max-height: 220px; }
 .v-build-summary { font: 12px/1.5 var(--v-mono); color: var(--v-text-2); }
 .v-build-mem { display: grid; grid-template-columns: auto minmax(80px, 1fr) auto; align-items: center; gap: 8px 12px; max-width: 520px; }
@@ -620,7 +682,9 @@ body { background: var(--v-canvas); }
     transition: opacity var(--v-fast), transform 90ms;
 }
 .v-send:disabled { opacity: 0.3; cursor: default; }
-.v-send:not(:disabled):active { transform: translateY(0.5px); }
+.v-send:not(:disabled):active { transform: translateY(2px); }
+.v-send { overflow: hidden; }
+.v-send > * { grid-area: 1 / 1; }
 .v-send svg { width: 16px; height: 16px; }
 .v-send[data-busy] { background: var(--v-raised-2); color: var(--v-text); box-shadow: inset 0 0 0 1px var(--v-line-strong); }
 
@@ -742,9 +806,9 @@ body { background: var(--v-canvas); }
     color: var(--v-text);
     font: 400 13px/1.4 var(--v-sans);
     transform-origin: var(--v-origin, top left);
-    animation: v-pop-in var(--v-state) var(--v-ease-out);
+    animation: v-pop-in 240ms var(--v-ease-spring);
 }
-@keyframes v-pop-in { from { opacity: 0; transform: translateY(var(--v-from, 4px)) scale(0.98); } }
+@keyframes v-pop-in { from { opacity: 0; transform: translateY(var(--v-from, 4px)) scale(0.9); } }
 .v-pop-label { padding: 8px 8px 6px; }
 .v-pop-sep { height: 1px; margin: 6px -6px; background: var(--v-line); }
 .v-item {
@@ -865,8 +929,10 @@ textarea.v-text { height: auto; padding: 10px 12px; resize: vertical; }
     box-shadow: var(--v-shadow);
     color: var(--v-text);
     font: 400 13px/1.3 var(--v-sans);
-    animation: v-rise var(--v-state) var(--v-ease-out);
+    animation: v-toast-in 380ms var(--v-ease-spring);
 }
+.v-toast[data-leaving] { opacity: 0; transform: translate(-50%, 14px); transition: opacity 200ms var(--v-ease-in), transform 200ms var(--v-ease-in); }
+@keyframes v-toast-in { from { opacity: 0; transform: translate(-50%, 24px); } }
 
 @media (max-width: 1180px) {
     :root { --v-side-w: 232px; }
@@ -886,7 +952,8 @@ textarea.v-text { height: auto; padding: 10px 12px; resize: vertical; }
 
 @media (prefers-reduced-motion: reduce) {
     .vibe-root *, .v-dialog *, .v-pop, .v-overlay { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-    .v-signal::after { left: 35%; animation: none; }
+    .v-now { background: none; color: var(--v-text-2); }
+    .v-toast { animation: none; }
 }
 
 /* ── Verify and Upload, beside the board they act on ──────────────────── */

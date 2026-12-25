@@ -12,7 +12,7 @@
   border-right: 1px solid var(--line);
 }
 .rail-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; color: var(--text-2); }
-.rail-brand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.rail-brand svg { width: 18px; height: 18px; color: var(--text); }
 .rail a {
   display: flex;
   align-items: center;

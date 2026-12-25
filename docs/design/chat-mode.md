@@ -71,6 +71,25 @@ one primary reference with explicit rejects, below.
 | Credits card: plan, bar, remaining, Upgrade | Rork billing | — | Familiar AI-tool pattern |
 | Admin charts on a dashed graticule with one trace | Polar dashboard + oscilloscope | one trace per chart | Same instrument language as the app |
 
+## Motion
+
+Chosen by the owner from a gallery (2026-12-25), built in
+`src/renderer/vibe/motion.js`. Each one says something; none is decoration
+while people read.
+
+| Moment | Motion |
+|---|---|
+| Working | 4 × 4 discs turn over beside the words; a light passes over the words; the step before stands above, faded; a light travels round the message box |
+| An answer arrives | words fade in one by one in the field's blue and dry to the text colour (2 s for a short answer, at most 6 s for a long one); afterwards it is plain text again |
+| Anything new in the chat | the chat scrolls along with it; once the person scrolls it stays where they put it, until they are back at the end or send something |
+| Compiling, uploading | two rows of discs turn blue with the percentage; without one, a few discs travel along |
+| It worked | the green light comes on and sends out one ring, once |
+| Message box | send turns into stop; ideas roll through the box of a new chat |
+| Small touches | the Build/Learn mark slides, menus grow from their button, credits roll, a new chat slides in, buttons go down 2 px, notices leave the way they came, the logo draws itself at the start |
+
+Everything stops by itself when it leaves the page, and stands still with
+"reduce motion".
+
 ## Field lab
 
 `npm run field-lab` writes `docs/design/field-lab.html`: the character field

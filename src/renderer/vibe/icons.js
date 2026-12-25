@@ -3,7 +3,8 @@
 const svg = (body, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${body}</svg>`;
 
 export const ICON = {
-  pulse: svg('<polyline points="2 12 6 12 9 3 15 21 18 12 22 12"/>'),
+  // The Impulse mark: the same drawing as website/src/lib/mark.ts, a little heavier for its small size.
+  mark: '<svg viewBox="166 166 692 692" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"><path d="M512 826.7A314.7 314.7 0 0 0 805 397.2"/><path d="M667 238.2A314.7 314.7 0 0 0 197.3 512C197.3 610 239.5 689.2 320.3 689.2C456.8 689.2 617.7 524.2 696.4 394.8"/></g><circle cx="753" cy="302.3" r="62" fill="currentColor"/></svg>',
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   sidebar: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'),

@@ -2,6 +2,7 @@
 // credits, a way to ask for more, and what they used.
 import './styles/member.css'
 import { AccountError, type Accounts, type Member } from './auth/accounts'
+import { mountFeedback } from './kit/welcome'
 import { $, animate } from './lib/canvas'
 import { Panel, words } from './lib/panel'
 import { RELEASES, SYSTEMS, newestRelease, thisSystem, type Release, type System } from './lib/release'
@@ -10,6 +11,8 @@ interface Me {
   user: { name: string; email: string }
   isAdmin: boolean
   announcement: string | null
+  liveName: string | null
+  gaveFeedback: boolean
   credits: { remaining: number; planName: string; refillCredits: number; periodHours: number | null; periodEnd: string; bonusCredits: number } | null
 }
 interface Usage { recent: { at: string; credits: number }[] }
@@ -61,6 +64,11 @@ const PAGE = `
   </form>
   <div class="used" id="used" hidden><h2>Recent use</h2><table><thead><tr><th scope="col">When</th><th scope="col">Credits</th></tr></thead><tbody></tbody></table></div>
 </section>
+<section class="tell" id="tell" hidden>
+  <form></form>
+  <div><button type="submit" class="btn primary" form="tell-form">Send feedback</button><p id="told" role="status"></p></div>
+  <label class="agree"><input type="checkbox" id="show-name" /><span>Show my first name on Impulse’s live screen</span></label>
+</section>
 <footer class="end"><a href="/">Back to the website</a><a href="/privacy/">Privacy</a></footer>`
 
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 })
@@ -101,6 +109,39 @@ export function showMember(main: HTMLElement, accounts: Accounts, member: Member
   credits(accounts, leave)
 }
 
+/** Feedback, at any time, and the name on the live screen. */
+function tell(accounts: Accounts, me: Me, said: (e: unknown) => string) {
+  const section = $('#tell')
+  if (!section.hidden) return
+  section.hidden = false
+  const form = $<HTMLFormElement>('form', section)
+  form.id = 'tell-form'
+  const feedback = mountFeedback(form)
+  const title = () => { $('h2', form).textContent = me.gaveFeedback ? 'Anything else to tell us?' : 'How is Impulse for you?' }
+  title()
+  const button = $<HTMLButtonElement>('button[type=submit]', section), note = $('#told')
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const { message, topics, origin } = feedback.read()
+    if (!message && !topics.length) return $('textarea', form).focus()
+    button.disabled = true
+    try {
+      await accounts.api('feedback', { message: message || topics.join(', '), topics, origin, source: 'account' })
+      me.gaveFeedback = true
+      form.querySelector('textarea')!.value = ''
+      for (const b of form.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed', 'false')
+      title()
+      note.textContent = 'Sent. Thank you, we read all of it.'
+    } catch (error) { note.textContent = said(error) }
+    button.disabled = false
+  })
+  const agree = $<HTMLInputElement>('#show-name', section)
+  agree.checked = !!me.liveName
+  agree.addEventListener('change', async () => {
+    try { await accounts.api('live-name', { show: agree.checked }) } catch (error) { agree.checked = !agree.checked; note.textContent = said(error) }
+  })
+}
+
 async function credits(accounts: Accounts, leave: () => void) {
   const plan = $('#plan')
   const again = $<HTMLButtonElement>('#again')
@@ -118,6 +159,7 @@ async function credits(accounts: Accounts, leave: () => void) {
       const me = await accounts.api<Me>('me')
       if (me.isAdmin) { const a = $<HTMLAnchorElement>('#admin'); a.href = '/admin/'; a.hidden = false }
       if (me.announcement) { const n = $('#news'); n.textContent = me.announcement; n.hidden = false }
+      tell(accounts, me, said)
       const c = me.credits
       if (!c) { plan.textContent = 'Your credits start once your email address is confirmed.'; return }
       $('#left').textContent = number(c.remaining)

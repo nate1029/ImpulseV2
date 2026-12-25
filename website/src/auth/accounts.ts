@@ -12,15 +12,20 @@ export interface Accounts {
   signIn(provider: Provider): Promise<void>
   signOut(): Promise<void>
   /** Asks Impulse Cloud as this person. */
-  api<T>(path: 'me' | 'usage' | 'upgrade-request', body?: object): Promise<T>
+  api<T>(path: 'me' | 'usage' | 'upgrade-request' | 'feedback' | 'live-name', body?: object): Promise<T>
+  /** Asks what only admins may ask. */
+  admin<T>(path: string, body?: object): Promise<T>
 }
 
-/** Did the admin console send them here to sign in? */
-export const forAdmin = () => new URLSearchParams(location.search).get('next') === 'admin'
+/** Pages that send people here to sign in, and want them back. */
+const BACK: Record<string, string> = { admin: '/admin/', remote: '/live/remote/' }
+const next = () => new URLSearchParams(location.search).get('next') ?? ''
+/** Where to go once signed in, when another page asked for it. */
+export const wantedBack = (): string | undefined => BACK[next()]
 
 /** An error whose message is written for the person reading it. */
 export class AccountError extends Error {
-  constructor(message: string, readonly code: 'signed-out' | '' = '') { super(message) }
+  constructor(message: string, readonly code: 'signed-out' | 'not-allowed' | '' = '') { super(message) }
 }
 
 const LATER = 'Impulse is not answering. Try again in a minute.'
@@ -50,29 +55,32 @@ class CloudAccounts implements Accounts {
   }
 
   async signIn(provider: Provider) {
-    const { error } = await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/account/${forAdmin() ? '?next=admin' : ''}` } })
+    const { error } = await this.db.auth.signInWithOAuth({ provider, options: { redirectTo: `${location.origin}/account/${wantedBack() ? `?next=${next()}` : ''}` } })
     if (error) throw new AccountError(LATER)
   }
 
   async signOut() { await this.db.auth.signOut({ scope: 'local' }) }
 
-  async api<T>(path: string, body?: object): Promise<T> {
+  api<T>(path: string, body?: object) { return this.call<T>(`/v1/${path}`, body) }
+  admin<T>(path: string, body?: object) { return this.call<T>(`/admin/api/${path}`, body, { 'x-impulse-admin': '1' }) }
+
+  private async call<T>(address: string, body?: object, more: Record<string, string> = {}): Promise<T> {
     const { data: { session } } = await this.db.auth.getSession()
     if (!session) throw new AccountError('Sign in again to continue.', 'signed-out')
     let res: Response
-    let data: { message?: string } | null
+    let data: { message?: string; error?: string } | null
     try {
-      res = await fetch(`/v1/${path}`, {
+      res = await fetch(address, {
         method: body ? 'POST' : 'GET',
-        headers: { authorization: `Bearer ${session.access_token}`, ...(body && { 'content-type': 'application/json' }) },
+        headers: { ...more, authorization: `Bearer ${session.access_token}`, ...(body && { 'content-type': 'application/json' }) },
         body: body && JSON.stringify(body),
         signal: AbortSignal.timeout(PATIENCE),
       })
       data = await res.json()
     } catch { throw new AccountError(LATER) }
     if (res.status === 401) throw new AccountError('Sign in again to continue.', 'signed-out')
-    // Impulse Cloud writes its messages for people.
-    if (!res.ok || !data) throw new AccountError(data?.message || LATER)
+    // Impulse Cloud writes its messages for people; the admin side calls them `error`.
+    if (!res.ok || !data) throw new AccountError(data?.message || (address.startsWith('/admin') && data?.error) || LATER, res.status === 403 ? 'not-allowed' : '')
     return data as T
   }
 }
