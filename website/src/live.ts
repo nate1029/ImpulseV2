@@ -16,7 +16,7 @@ import { tanks } from './live/tanks'
 const THEMES: Record<string, MakeTheme> = { flip, poster, loop, bench, tanks }
 interface Person { id: string; name: string | null; at: string }
 interface Side { count: number; recent: Person[]; ask?: boolean }
-interface Answer { stars: Side; users: Side; demo: boolean; settings: { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number }; now: { show: string; id: string } | null }
+interface Answer { stars: Side; users: Side; settings: { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number }; now: { show: string; id: string } | null }
 interface Waiting extends Person { kind: Kind }
 
 const ASK_MS = 4000
@@ -65,9 +65,9 @@ async function ask() {
   state()
 }
 function state() {
-  const words = missed > 2 ? 'Reconnecting' : answer?.demo ? 'Demo' : 'Live'
+  const words = missed > 2 ? 'Reconnecting' : 'Live'
   if (badge.textContent !== words) badge.textContent = words
-  badge.dataset.state = missed > 2 ? 'off' : answer?.demo ? 'demo' : 'live'
+  badge.dataset.state = missed > 2 ? 'off' : 'live'
 }
 
 /** Works out who came since the last answer. */
@@ -82,8 +82,8 @@ function take() {
     seen.add(p.id)
     if (!first && Date.now() - Date.parse(p.at) < NEWS_MS) queue.push(p)
   }
-  // Demo entries that were taken back are no longer waiting either.
-  queue = queue.filter(q => people.some(p => p.id === q.id) || !q.id.startsWith('demo-'))
+  // Entries taken back on the remote are no longer waiting either.
+  queue = queue.filter(q => people.some(p => p.id === q.id) || !q.id.startsWith('hand-'))
   names(people)
   if (first) go(answer.settings.themes[0])
   else if (!queue.length && performance.now() > busyUntil) settle()

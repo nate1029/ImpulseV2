@@ -12,17 +12,20 @@ create table if not exists feedback (
 create index if not exists feedback_user on feedback (user_id, created_at desc);
 create index if not exists feedback_time on feedback (created_at desc);
 
--- The first name the live screen may show. Empty until the person agrees.
+-- The first name on the live screen: null until the website has said it, '' when
+-- the person switched it off.
 alter table "user" add column if not exists live_name text;
 
--- Made-up stars and users for trying the live screen. Never counted anywhere
--- else: people are in "user", stars are on GitHub.
-create table if not exists live_demo (
+-- People and stars added by hand from the live screen's remote, for those who
+-- register on paper. They count on the live screen; they are not accounts, so
+-- the admin console's numbers leave them out.
+create table if not exists live_entry (
   id bigserial primary key,
   kind text not null check (kind in ('star', 'user')),
   name text not null default '' check (char_length(name) <= 24),
+  added_by text references "user"(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
 alter table feedback enable row level security;
-alter table live_demo enable row level security;
+alter table live_entry enable row level security;

@@ -145,7 +145,8 @@ build fails, the version before it keeps running.
 | 2026-12 | The cloud moves to the Impulse Gmail | the project's accounts in one place |
 | 2026-12 | Changed: website, server and admin console are one Vercel project on one address. No Render | one host, one address, one sign-in; nothing falls asleep |
 | 2026-12 | Changed: problem reports and privacy questions go to `nate1029/ImpulseV2`; deleting an account goes through the contact form | the partner's repository is not where the app lives; an issue is public |
-| 2026-12 | The live screen shows a first name only after its owner agreed, and says Demo while made-up entries are counted | names are personal; made-up people must not pass for real ones |
+| 2026-12 | The live screen shows the first name of whoever signs up on the website, says so on the sign-up card, and can be switched off on the account page | the partner's decision |
+| 2026-12 | People who register on paper are added by hand and count on the live screen, in a table of their own | they are real people without an account |
 | 2026-12 | Feedback says whose words it is: their own, suggested by the website, or suggested and changed | a suggested sentence is a weaker answer than an own one |
 | 2026-12 | The app's small animations, chosen by the partner; the status is a stack of two lines | still one status, now with what came before |
 

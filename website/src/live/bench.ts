@@ -64,7 +64,7 @@ export const bench: MakeTheme = (host, start) => {
     el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="An Impulse board wired to two number displays and a small screen"><g class="camera">
       <g transform="translate(70 42)"><svg width="52" height="52" viewBox="${MARK_VIEW}">${mark('#0c0c0d', 46)}</svg><text x="66" y="39" font-size="40" font-weight="800" letter-spacing="-1.4" fill="#0c0c0d">Impulse</text></g>
       ${wire('star', at.board[0] + 190, at.star[0] + 195, at.star[1] + 218, '#fff')}${wire('user', at.board[0] + 330, at.user[0] + 195, at.user[1] + 218, '#fff')}${wire('screen', at.board[0] + 262, at.screen[0] + 165, at.screen[1] + 176, '#0c0c0d')}
-      ${display('star', at.star, 'Stars on GitHub')}${display('user', at.user, 'People on Impulse')}
+      ${display('star', at.star, 'Stars')}${display('user', at.user, 'People on Impulse')}
       <g class="oled" transform="translate(${at.screen})"><rect width="330" height="180" rx="10" fill="#123a6e"/><rect x="16" y="16" width="298" height="136" rx="4" fill="#050608"/><text x="165" y="84" text-anchor="middle" fill="#fff" font-weight="800" letter-spacing="-1"></text><text x="165" y="122" text-anchor="middle" fill="#96c6f6" font-size="19" font-weight="600"></text><g class="eyes" display="none" fill="#a9d3ff"><rect x="84" y="50" width="52" height="66" rx="16"/><rect x="194" y="50" width="52" height="66" rx="16"/></g></g>
       ${board(at.board)}<g class="news"></g>${scan('star', 70, wide ? 700 : 1150, 'Star us', 'on GitHub')}${scan('join', wide ? 1130 : 585, wide ? 700 : 1150, 'Create your', 'account')}</g></svg>`
     numbers()

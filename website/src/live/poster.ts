@@ -7,7 +7,7 @@ const half = (kind: Kind, title: string) => `<section class="half" data-kind="${
   <div class="big plus"><b>+1</b></div><div class="big who"><b></b><small></small></div></section>`
 
 export const poster: MakeTheme = (host, start) => {
-  const el = element('scene s-poster', `<i class="sheet"></i>${half('star', 'Stars on GitHub')}${half('user', 'People on Impulse')}<i class="ball"></i><footer>${NAME}${code('star', 'Scan to<br>star us')}${code('join', 'Scan to<br>join')}</footer>`)
+  const el = element('scene s-poster', `<i class="sheet"></i>${half('star', 'Stars')}${half('user', 'People on Impulse')}<i class="ball"></i><footer>${NAME}${code('star', 'Scan to<br>star us')}${code('join', 'Scan to<br>join')}</footer>`)
   host.append(el)
   const clock = new Clock()
   const halves = Object.fromEntries([...el.querySelectorAll<HTMLElement>('.half')].map(h => [h.dataset.kind, h])) as Record<Kind, HTMLElement>

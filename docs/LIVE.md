@@ -15,15 +15,17 @@ it is not locked: anyone who has the address can open it.
 
 The remote sets which designs take turns and how often, how long the screen
 waits before it plays an extra animation, and how long a new name stays large.
-It can put a design on the screen at once, and add demo stars and people.
+It can put a design on the screen at once, and it is where people who register
+on paper are added.
 
 ## Where the numbers come from
 
-- **People:** the `"user"` table. A first name shows only if its owner ticked
-  the box while signing up or on the account page (`live_name`). Someone new is
-  announced 20 seconds after signing up at the latest: until then the page may
-  still be sending that choice.
-- **Stars:** GitHub, repository `nate1029/ImpulseV2` (`cloud/src/stars.js`,
+- **People:** the `"user"` table and the entries added by hand. Someone who signs
+  up on the website shows with their first name (`live_name`), unless they
+  switched it off on the account page; the sign-up card says so. People who sign
+  up in the app are counted, not named. Someone new is announced 20 seconds
+  after signing up at the latest: until then the name may still be on its way.
+- **Stars:** the entries added by hand and GitHub, repository `nate1029/ImpulseV2` (`cloud/src/stars.js`,
   `website/src/lib/release.ts`). GitHub names the people behind the stars only
   to requests with a token. With `GITHUB_TOKEN` set, the server asks every 10
   seconds and the names show. Without it, the tablet asks for the bare number
@@ -35,12 +37,13 @@ tokens › Fine-grained tokens › Generate. Choose "Public repositories (read-o
 and no permissions. Put it into Vercel › the project › Settings › Environment
 Variables as `GITHUB_TOKEN`, for Production only, and redeploy.
 
-## Demo entries
+## People who register on paper
 
-They live in their own table, `live_demo`, and count nowhere else: not as users,
-not in the admin console. While they are shown the screen says **Demo** instead
-of **Live**, so nobody takes them for real people. The remote removes them with
-one button.
+Type a first name on the remote and tap **+ User** or **+ Star**. They count on
+the screen like everyone else. They live in their own table, `live_entry`, with
+who added them and when: they have no account, so the admin console's numbers
+leave them out. Because stars can be added by hand, the screen says "Stars" and
+not "Stars on GitHub". A mistake goes away with **Remove**.
 
 ## Change it
 

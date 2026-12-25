@@ -389,17 +389,18 @@ export function createAdminApi({ pool, auth, settings, budget, config, live }) {
       if (!patch.now) await audit(who.admin.id, 'live.settings', null, patch);
       return json({ ok: true, ...(await live.remote()) });
     },
-    async addDemo(request) {
+    async addEntry(request) {
       const who = await adminFrom(request, { write: true });
       if (who.error) return who.error;
-      const done = await live.addDemo(await body(request), who.admin.id);
+      const done = await live.addEntry(await body(request), who.admin.id);
       return done.problem ? fail(400, done.problem) : json({ ok: true, added: done.name, ...(await live.remote()) });
     },
-    async clearDemo(request) {
+    async removeEntries(request) {
       const who = await adminFrom(request, { write: true });
       if (who.error) return who.error;
-      const { removed } = await live.clearDemo(who.admin.id);
-      await audit(who.admin.id, 'live.demo-clear', null, { removed });
+      const done = await live.removeEntries(await body(request));
+      if (done.problem) return fail(400, done.problem);
+      await audit(who.admin.id, 'live.remove-entries', null, { removed: done.removed });
       return json({ ok: true, ...(await live.remote()) });
     },
 

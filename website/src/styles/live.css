@@ -9,7 +9,6 @@ body.still { cursor: none; }
 .strip { display: flex; align-items: center; gap: 14px; height: clamp(50px, 7.4vmin, 76px); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) max(14px, env(safe-area-inset-left)); background: #17171a; font-size: clamp(16px, 2.5vmin, 25px); white-space: nowrap; box-sizing: content-box; }
 #badge { display: inline-flex; align-items: center; gap: 0.5em; padding-right: 14px; font-weight: 700; }
 #badge::before { content: ''; width: 0.55em; height: 0.55em; border-radius: 50%; background: #4ade80; animation: glow 2s ease-in-out infinite; }
-#badge[data-state='demo']::before { background: var(--sun); }
 #badge[data-state='off']::before { background: #ffcc33; }
 @keyframes glow { 50% { opacity: 0.35; } }
 #invite { color: #c8c8d0; overflow: hidden; text-overflow: ellipsis; }

@@ -1,6 +1,6 @@
-// What we ask while someone signs up: a few words for us, and whether their
-// first name may show on the live screen. Signing up leaves the page, so the
-// answers wait in the browser and are sent with the account on /account/.
+// What we ask while someone signs up: a few words for us. Signing up leaves the
+// page, so the answers wait in the browser and are sent with the account on
+// /account/, together with the first name for the live screen.
 import type { Accounts } from '../auth/accounts'
 import { keep, recall } from '../lib/shell'
 import { suggest } from './suggest'
@@ -9,7 +9,7 @@ const KEY = 'impulse-welcome'
 const DAY = 86_400_000
 /** Are these their own words, ours, or ours after a change? Kept, so nobody mistakes one for the other. */
 type Origin = 'own' | 'suggested' | 'edited'
-interface Welcome { at: number; show: boolean; message: string; topics: string[]; origin: Origin }
+interface Welcome { at: number; message: string; topics: string[]; origin: Origin }
 
 export const ABOUT = ['Student', 'Teacher', 'Maker', 'Engineer', 'Just curious']
 export const WANTS = ['Learn Arduino', 'Build a project', 'Test without parts', 'Fix my code', 'Teach a class']
@@ -69,12 +69,12 @@ export function keptWelcome(): Welcome | null {
   } catch { return null }
 }
 
-/** Sends what is waiting, if anything. The name goes first: the live screen waits a moment for it. */
+/** Sends what is waiting, if anything. The name goes first: the live screen waits a moment for it. The sign-up card says that it shows. */
 export async function sendWelcome(accounts: Accounts) {
   const w = keptWelcome()
   if (!w) return
   try {
-    if (w.show) await accounts.api('live-name', { show: true })
+    await accounts.api('live-name', { show: true, first: true })
     const topics = w.topics ?? []
     // Answers without words still say something.
     const message = w.message || (topics.length ? topics.join(', ') : '')

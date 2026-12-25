@@ -25,8 +25,7 @@ const HTML = `
     </div>
     <p class="error" role="alert" hidden></p>
     <p class="links"><span data-swap></span></p>
-    <label class="agree" data-up><input type="checkbox" id="show-name" /><span>Show my first name on Impulse’s live screen when I join</span></label>
-    <p class="fine">We never see your password. <a href="/privacy/">Privacy</a></p>
+    <p class="fine">Your first name shows on our live screen when you join. We never see your password. <a href="/privacy/">Privacy</a></p>
   </div>
   </div>
   <form class="card-tell" data-up></form>
@@ -41,13 +40,11 @@ export function mountAuth(host: HTMLElement, { close }: { close?: () => void } =
   $('[data-close]').hidden = !close
 
   // The questions are only for people who are signing up, and never in the way of it.
-  const agree = $<HTMLInputElement>('#show-name')
   const tell = $<HTMLFormElement>('.card-tell')
-  const save = () => { const said = feedback.read(); if (agree.checked || said.message || said.topics.length || keptWelcome()) keepWelcome({ show: agree.checked, ...said }) }
+  const save = () => keepWelcome(feedback.read())
   const feedback = mountFeedback(tell, save)
   const before = keptWelcome()
-  if (before) { agree.checked = before.show; feedback.fill(before) }
-  agree.addEventListener('change', save)
+  if (before) feedback.fill(before)
   tell.addEventListener('submit', e => e.preventDefault())
 
   function show(way: Way, problem?: string) {
@@ -65,6 +62,7 @@ export function mountAuth(host: HTMLElement, { close }: { close?: () => void } =
 
   async function go(provider: Provider) {
     fail()
+    save()
     for (const b of buttons) b.disabled = true
     // The mark keeps going round until Google or GitHub opens.
     const rest = lap($<SVGElement>('.card-mark .mark'), { ms: 1100, keep: true })

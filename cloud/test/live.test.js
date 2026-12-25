@@ -63,25 +63,26 @@ describe('the live screen and feedback', () => {
   });
   after(async () => { await t.close(); });
 
-  test('someone new is announced once they agreed to show a name, and only the first name leaves the server', async () => {
-    assert.equal((await show()).users.count, 1, 'still being asked');
-    const yes = await t.json('/v1/live-name', { show: true }, { headers: t.bearer(member.token) });
+  test('someone new is announced with their first name, and nothing else about them leaves the server', async () => {
+    assert.equal((await show()).users.count, 1, 'the website is still about to send the name');
+    const yes = await t.json('/v1/live-name', { show: true, first: true }, { headers: t.bearer(member.token) });
     assert.equal((await yes.json()).liveName, 'Mira');
     const live = await show();
     assert.equal(live.users.count, 2);
     assert.equal(live.users.recent[0].name, 'Mira');
-    assert.equal(live.users.recent[1].name, null, 'the owner never agreed');
+    assert.equal(live.users.recent[1].name, null, 'signed up in the app: counted, not named');
     const text = JSON.stringify(live);
     for (const secret of ['Member', 'Olive', '@impulse.test', member.user.id, owner.user.id]) assert.ok(!text.includes(secret), `leaks ${secret}`);
     await t.json('/v1/live-name', { show: false }, { headers: t.bearer(member.token) });
     await age(member.user.id);
-    assert.equal((await show()).users.recent.find((r) => r.name), undefined, 'and can be taken back');
+    assert.equal((await show()).users.recent.find((r) => r.name), undefined, 'and can be switched off');
+    const again = await t.json('/v1/live-name', { show: true, first: true }, { headers: t.bearer(member.token) });
+    assert.equal((await again.json()).liveName, null, 'signing in again does not switch it back on');
   });
 
   test('without a GitHub token the screen is told to ask GitHub itself', async () => {
     const live = await show();
     assert.deepEqual(live.stars, { count: 0, recent: [], ask: true });
-    assert.equal(live.demo, false);
   });
 
   test('with a token the stars come along, and an outage keeps the last number', async () => {
@@ -103,36 +104,40 @@ describe('the live screen and feedback', () => {
       assert.equal((await t.request(path, { headers: t.bearer(member.token) })).status, 403);
       assert.equal((await t.request(path, { headers: t.bearer(owner.token) })).status, 200);
     }
-    for (const path of ['/admin/api/live', '/admin/api/live/demo', '/admin/api/live/demo/clear']) {
+    for (const path of ['/admin/api/live', '/admin/api/live/entries', '/admin/api/live/entries/remove']) {
       assert.equal((await t.json(path, { kind: 'star' }, { headers: write(member.token) })).status, 403);
       assert.equal((await t.json(path, { kind: 'star' }, { headers: t.bearer(owner.token) })).status, 403, 'no header');
     }
-    assert.equal((await t.pool.query('select count(*)::int as n from live_demo')).rows[0].n, 0);
+    assert.equal((await t.pool.query('select count(*)::int as n from live_entry')).rows[0].n, 0);
   });
 
-  test('demo entries show as a demo, touch nothing real, and go in one tap', async () => {
-    const add = (body) => t.json('/admin/api/live/demo', body, { headers: write(owner.token) });
+  test('people added by hand count on the screen like everyone else, are no accounts, and can be taken back', async () => {
+    const add = (body) => t.json('/admin/api/live/entries', body, { headers: write(owner.token) });
+    const remove = (body) => t.json('/admin/api/live/entries/remove', body, { headers: write(owner.token) });
     assert.equal((await add({ kind: 'robot' })).status, 400);
-    await add({ kind: 'star' });
+    await add({ kind: 'star', name: 'Ravi' });
     await add({ kind: 'user', name: '  Zed <b>Long</b> ' });
+    await add({ kind: 'user' });
     const live = await show();
-    assert.equal(live.demo, true);
-    assert.equal(live.stars.count, 1);
-    assert.equal(live.users.count, 3);
-    assert.equal(live.users.recent[0].name, 'Zed');
+    assert.deepEqual([live.stars.count, live.users.count], [1, 4]);
+    assert.deepEqual(live.users.recent.slice(0, 2).map((r) => r.name), [null, 'Zed'], 'no name is not given one');
+    assert.ok(!('demo' in live));
     const overview = await (await t.request('/admin/api/overview', { headers: t.bearer(owner.token) })).json();
-    assert.equal(overview.totals.users, 2, 'the admin numbers stay real');
-    await t.json('/admin/api/live', { demo: false }, { headers: write(owner.token) });
-    const off = await show();
-    assert.deepEqual([off.demo, off.stars.count, off.users.count], [false, 0, 2]);
-    const cleared = await (await t.json('/admin/api/live/demo/clear', {}, { headers: write(owner.token) })).json();
-    assert.deepEqual([cleared.demo.stars, cleared.demo.users], [0, 0]);
-    assert.equal((await t.pool.query('select count(*)::int as n from "user"')).rows[0].n, 2);
+    assert.equal(overview.totals.users, 2, 'accounts are only accounts');
+    const { entries } = await (await t.request('/admin/api/live', { headers: t.bearer(owner.token) })).json();
+    assert.deepEqual([entries.stars, entries.users, entries.latest.map((e) => e.name)], [1, 2, [null, 'Zed', 'Ravi']]);
+    assert.equal((await remove({})).status, 400);
+    assert.equal((await remove({ id: 'hand-1 or 1=1' })).status, 400);
+    const one = await (await remove({ id: entries.latest[0].id })).json();
+    assert.deepEqual([one.entries.stars, one.entries.users], [1, 1]);
+    const none = await (await remove({ all: true })).json();
+    assert.deepEqual([none.entries.stars, none.entries.users], [0, 0]);
+    assert.deepEqual([(await show()).users.count, (await t.pool.query('select count(*)::int as n from "user"')).rows[0].n], [2, 2]);
   });
 
   test('settings are checked, kept, and reach the screen', async () => {
     const set = (body) => t.json('/admin/api/live', body, { headers: write(owner.token) });
-    for (const bad of [{ themes: [] }, { themes: ['flip', 'flip'] }, { themes: ['x'] }, { themeSeconds: 3 }, { idleSeconds: -1 }, { nameSeconds: 0 }, { nameSeconds: '8' }, { demo: 1 }, { nope: 1 }, { now: 'x' }]) {
+    for (const bad of [{ themes: [] }, { themes: ['flip', 'flip'] }, { themes: ['x'] }, { themeSeconds: 3 }, { idleSeconds: -1 }, { nameSeconds: 0 }, { nameSeconds: '8' }, { nope: 1 }, { now: 'x' }]) {
       assert.equal((await set(bad)).status, 400, JSON.stringify(bad));
     }
     assert.equal((await set({ themes: ['loop', 'flip'], themeSeconds: 0, idleSeconds: 45, nameSeconds: 12 })).status, 200);

@@ -8,7 +8,7 @@ interface Tank { kind: Kind; x: number; top: number; w: number; floor: number; p
 const FULL = 170
 
 export const tanks: MakeTheme = (host, start) => {
-  const el = element('scene s-tanks', `<canvas aria-hidden="true"></canvas>${(['Stars on GitHub', 'People on Impulse']).map(t => `<div class="tank"><h2>${t}</h2><span></span><p class="goal"></p></div>`).join('')}${code('star', 'Star us')}${code('join', 'Join')}<header>${NAME}</header>`)
+  const el = element('scene s-tanks', `<canvas aria-hidden="true"></canvas>${(['Stars', 'People on Impulse']).map(t => `<div class="tank"><h2>${t}</h2><span></span><p class="goal"></p></div>`).join('')}${code('star', 'Star us')}${code('join', 'Join')}<header>${NAME}</header>`)
   host.append(el)
   const clock = new Clock()
   const words = [...el.querySelectorAll<HTMLElement>('.tank')], scans = [...el.querySelectorAll<HTMLElement>('.qr')]

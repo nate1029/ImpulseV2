@@ -191,15 +191,21 @@ export function createAccountApi({ pool, auth, settings, config }) {
       return json({ ok: true });
     },
 
-    /** May the live screen show this person's first name? It is taken from their account, never typed. */
+    /**
+     * The first name on the live screen. It is taken from the account, never
+     * typed. `first` is the website right after signing up: it does not undo
+     * what the person chose before.
+     */
     async liveName(request) {
       const who = await signedIn(request);
       if (who.error) return who.error;
       const b = await request.json().catch(() => null);
       if (typeof b?.show !== 'boolean') return fail(400, 'invalid_request', 'Say yes or no.');
-      const name = b.show ? firstName(who.user.name) || null : null;
-      await pool.query('update "user" set live_name = $2 where id = $1', [who.user.id, name]);
-      return json({ ok: true, liveName: name });
+      const { rows } = await pool.query(
+        `update "user" set live_name = case when $3 then coalesce(live_name, $2) else $2 end where id = $1 returning live_name`,
+        [who.user.id, b.show ? firstName(who.user.name) : '', b.first === true],
+      );
+      return json({ ok: true, liveName: rows[0]?.live_name || null });
     },
 
     async requestUpgrade(request) {

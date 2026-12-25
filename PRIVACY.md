@@ -21,7 +21,7 @@ You sign in with Google or GitHub; Impulse never sees a password. Accounts are k
 
 The website has no analytics and no advertising cookies. The simulated board on it runs in your browser. While you are signed in, your browser keeps a sign-in token for the website; signing out on your account page removes it. Messages and feedback you send while signing up or from the account page are kept with your account, together with what you said about yourself (for example that you are a student) and whether the website suggested the words; Impulse's admins read them. If you start to write feedback while signing up, it waits in your browser, for a day at most, until you are signed in.
 
-Impulse has a **live screen** that counts its GitHub stars and its users. It shows your first name only if you ticked the box for it, while signing up or on your account page; you can untick it there at any time. Without it, you are counted and not named. The names of people who starred the repository are the public ones from GitHub. The list of downloads and the installers come from GitHub, so GitHub sees that your browser asked for them.
+Impulse has a **live screen** that counts its GitHub stars and its users. When you sign up on the website, it shows your first name, and nothing else about you; you can switch that off on your account page at any time. People who register with us on paper are added by hand, with their first name. The names of people who starred the repository are the public ones from GitHub. The list of downloads and the installers come from GitHub, so GitHub sees that your browser asked for them.
 
 The website and Impulse Cloud run on Vercel; accounts and the database are at Supabase.
 

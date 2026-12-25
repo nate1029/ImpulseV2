@@ -1,5 +1,5 @@
-// The live screen's remote, /live/remote/, for a phone: add a demo star or
-// person with one tap, choose what the screen does. Admins only; no page links here.
+// The live screen's remote, /live/remote/, for a phone: add the people who
+// registered on paper, choose what the screen does. Admins only; no page links here.
 import './styles/base.css'
 import './styles/remote.css'
 import './lib/shell'
@@ -7,8 +7,9 @@ import { AccountError, openAccounts, type Accounts } from './auth/accounts'
 import { $, $$ } from './lib/canvas'
 import { markSvg } from './lib/mark'
 
-interface Settings { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number; demo: boolean }
-interface State { settings: Settings; demo: { stars: number; users: number; latest: string[] }; users: number; starsFromServer: boolean; added?: string }
+interface Settings { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number }
+interface Entry { id: string; kind: 'star' | 'user'; name: string | null }
+interface State { settings: Settings; entries: { stars: number; users: number; latest: Entry[] }; users: number; starsFromServer: boolean; added?: string }
 
 const THEMES: [string, string][] = [['flip', 'Flip-dot'], ['poster', 'Poster'], ['loop', 'Loop'], ['bench', 'Bench'], ['tanks', 'Tanks']]
 const words = (s: number) => (s < 60 ? `${s} seconds` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s === 60 ? '1 minute' : `${s / 60} minutes`)
@@ -23,14 +24,16 @@ type Slider = keyof typeof STEPS
 const PAGE = `
 <header><span class="mark-box">${markSvg(46)}</span><h1>Live remote</h1><a href="/live/" target="_blank" rel="noopener">Open the screen</a></header>
 <section class="add">
-  <label for="name">Name <small>empty picks one for you</small></label>
+  <label for="name">Name <small>first name is enough</small></label>
   <input class="text" id="name" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done" />
   <div class="two"><button type="button" data-add="star">+ Star</button><button type="button" data-add="user">+ User</button></div>
   <p id="said" role="status"></p>
 </section>
 <section>
-  <label class="switch"><input type="checkbox" id="demo" role="switch" /><span><strong>Show demo entries</strong><small id="demo-words"></small></span></label>
-  <button type="button" class="btn block" id="clear">Remove all demo entries</button>
+  <h2>Added by you</h2>
+  <p id="added"></p>
+  <ul class="entries" id="latest"></ul>
+  <button type="button" class="btn block" id="clear">Remove all of them</button>
 </section>
 <section>
   <h2>Designs</h2>
@@ -49,10 +52,22 @@ let state: State
 
 function show(next: State) {
   state = next
-  const { settings: s, demo } = state
-  $<HTMLInputElement>('#demo').checked = s.demo
-  $('#demo-words').textContent = demo.stars + demo.users ? `${demo.stars} ${demo.stars === 1 ? 'star' : 'stars'} and ${demo.users} ${demo.users === 1 ? 'user' : 'users'}. The screen says Demo while they count.` : 'None yet.'
-  $<HTMLButtonElement>('#clear').disabled = !(demo.stars + demo.users)
+  const { settings: s, entries } = state, some = entries.stars + entries.users > 0
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  $('#added').textContent = some ? `${count(entries.users, 'person', 'people')} and ${count(entries.stars, 'star', 'stars')}. They count on the screen with everyone else.` : 'Nobody yet.'
+  $('#clear').hidden = !some
+  $('#latest').replaceChildren(...entries.latest.map((entry) => {
+    const item = document.createElement('li'), name = document.createElement('span'), undo = document.createElement('button')
+    item.dataset.kind = entry.kind
+    name.textContent = entry.name ?? 'No name'
+    undo.type = 'button'
+    undo.className = 'btn'
+    undo.textContent = 'Remove'
+    undo.setAttribute('aria-label', `Remove ${entry.name ?? 'the entry without a name'}`)
+    undo.addEventListener('click', () => { undo.disabled = true; send('live/entries/remove', { id: entry.id }, () => tell(`${entry.name ?? 'The entry'} was removed.`)) })
+    item.append(name, undo)
+    return item
+  }))
   for (const box of $$<HTMLInputElement>('[data-theme]')) {
     box.checked = s.themes.includes(box.dataset.theme!)
     // One design always stays.
@@ -63,7 +78,7 @@ function show(next: State) {
     if (document.activeElement !== slider || !slider.matches(':active')) slider.value = String(list.reduce((best: number, v, i) => (Math.abs(v - s[id]) < Math.abs(list[best] - s[id]) ? i : best), 0))
     said(id)
   }
-  $('#about').textContent = `${state.users} real ${state.users === 1 ? 'person has' : 'people have'} an account. Demo entries are kept apart and never count as accounts. ${state.starsFromServer ? 'Stars are checked every 10 seconds.' : 'Stars are counted about once a minute, without names, until the server has a GitHub token.'} Changes reach the screen in a few seconds.`
+  $('#about').textContent = `${state.users} ${state.users === 1 ? 'person has' : 'people have'} an account. ${state.starsFromServer ? 'Stars are checked every 10 seconds.' : 'Stars are counted about once a minute, without names, until the server has a GitHub token.'} Changes reach the screen in a few seconds.`
 }
 const valueOf = (id: Slider) => STEPS[id].list[Number($<HTMLInputElement>(`#${id}`).value)]
 function said(id: Slider) {
@@ -93,19 +108,18 @@ function wire() {
       b.animate([{ transform: 'none' }, { transform: 'scale(.95)' }, { transform: 'none' }], { duration: 220 })
       const typed = name.value
       name.value = ''
-      send('live/demo', { kind, name: typed }, s => tell(`${s.added} ${kind === 'star' ? 'starred' : 'joined'}. On the screen in a few seconds.`))
+      send('live/entries', { kind, name: typed }, s => tell(`${s.added || 'Someone new'} ${kind === 'star' ? 'starred' : 'joined'}. On the screen in a few seconds.`))
     })
   }
-  $('#demo').addEventListener('change', e => send('live', { demo: (e.target as HTMLInputElement).checked }))
   // Two taps, so a pocket cannot do it.
   const clear = $<HTMLButtonElement>('#clear')
   let sure = 0
   clear.addEventListener('click', () => {
     clearTimeout(sure)
-    if (clear.dataset.sure) { delete clear.dataset.sure; clear.textContent = 'Remove all demo entries'; send('live/demo/clear', {}, () => tell('Demo entries removed. The screen shows the real numbers.')); return }
+    if (clear.dataset.sure) { delete clear.dataset.sure; clear.textContent = 'Remove all of them'; send('live/entries/remove', { all: true }, () => tell('All of them were removed.')); return }
     clear.dataset.sure = '1'
-    clear.textContent = 'Tap again to remove them'
-    sure = window.setTimeout(() => { delete clear.dataset.sure; clear.textContent = 'Remove all demo entries' }, 3000)
+    clear.textContent = 'Tap again to remove all of them'
+    sure = window.setTimeout(() => { delete clear.dataset.sure; clear.textContent = 'Remove all of them' }, 3000)
   })
   for (const box of $$<HTMLInputElement>('[data-theme]')) box.addEventListener('change', () => send('live', { themes: THEMES.map(([id]) => id).filter(id => $<HTMLInputElement>(`[data-theme="${id}"]`).checked) }))
   for (const b of $$('[data-now]')) b.addEventListener('click', () => send('live', { now: b.dataset.now }, () => { b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 900) }))

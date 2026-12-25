@@ -17,7 +17,7 @@ interface Flying { kind: Kind; t: number; landed: number; land: () => void; bend
 interface Comet { x: number; y: number; vx: number; vy: number; wait: number; life: number }
 
 export const loop: MakeTheme = (host, start) => {
-  const el = element('scene s-loop', `<canvas aria-hidden="true"></canvas><header>${NAME}</header><div class="codes">${code('star', 'Star us, and light<br>a star up here')}${code('join', 'Join the loop')}</div><div class="say"><b></b><small></small></div><div class="side left"><span></span><h2>stars on GitHub</h2><p class="goal"></p></div><div class="side right"><span></span><h2>people on the loop</h2><p class="goal"></p></div>`)
+  const el = element('scene s-loop', `<canvas aria-hidden="true"></canvas><header>${NAME}</header><div class="codes">${code('star', 'Star us, and light<br>a star up here')}${code('join', 'Join the loop')}</div><div class="say"><b></b><small></small></div><div class="side left"><span></span><h2>stars</h2><p class="goal"></p></div><div class="side right"><span></span><h2>people on the loop</h2><p class="goal"></p></div>`)
   host.append(el)
   const clock = new Clock()
   const numbers: Record<Kind, Rolling> = { star: new Rolling(el.querySelector('.left span')!, start.star), user: new Rolling(el.querySelector('.right span')!, start.user) }
