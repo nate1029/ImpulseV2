@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The chat scrolls along with an answer as it arrives. Scroll yourself and it stays where you are, until you go back to the end or send something.
 - Select all takes the conversation, not the names of the buttons round it.
 
 ### Changed

@@ -79,8 +79,12 @@ export function discMeter() {
 /* ── Arriving ── */
 
 const INK_MS = 1100;
-const INK_SPREAD_MS = 1700;
-/** The words of an answer arrive one after another in blue and dry to the text colour. */
+/** All words have arrived after this long; a long answer gets more, so that the eye can follow it down. */
+const inkSpread = (words) => Math.min(6000, Math.max(1700, words * 20));
+/**
+ * The words of an answer arrive one after another in blue and dry to the text colour.
+ * @returns {(() => Element|null) | undefined} the word arriving now; null once all have
+ */
 export function inkIn(prose) {
   if (still() || !prose) return;
   const texts = [];
@@ -96,7 +100,8 @@ export function inkIn(prose) {
     });
     node.replaceWith(...pieces);
   }
-  const gap = Math.min(55, INK_SPREAD_MS / Math.max(1, words.length));
+  const gap = Math.min(55, inkSpread(words.length) / Math.max(1, words.length));
+  const began = performance.now();
   words.forEach((w, i) => { w.style.animationDelay = `${Math.round(i * gap)}ms`; });
   const code = [...prose.querySelectorAll('pre')];
   for (const block of code) block.classList.add('v-ink-block');
@@ -106,6 +111,76 @@ export function inkIn(prose) {
     for (const block of code) block.classList.remove('v-ink-block');
     prose.normalize();
   }, words.length * gap + INK_MS + 60);
+  return () => words[Math.floor((performance.now() - began) / gap)] || null;
+}
+
+/**
+ * Keeps the newest of a conversation in view: it scrolls along with whatever
+ * arrives. As soon as the person scrolls, it is theirs, until they are back at
+ * the end or send something.
+ * @param {HTMLElement} scroller
+ * @param {HTMLElement} content  what grows inside it
+ */
+export function followEnd(scroller, content) {
+  const END = 24;
+  /** Room kept below the word that is arriving. */
+  const AHEAD = 72;
+  let on = true;
+  let own = 0;
+  let frame = 0;
+  let last = 0;
+  let leading = null;
+
+  const end = () => scroller.scrollHeight - scroller.clientHeight;
+  const set = (follow) => {
+    on = follow;
+    // While it follows, the browser must not move the page on its own as well.
+    scroller.style.overflowAnchor = follow ? 'none' : '';
+  };
+  const go = (top) => { scroller.scrollTop = top; own = scroller.scrollTop; };
+  const goal = () => {
+    const word = leading?.();
+    if (!word?.isConnected) { leading = null; return end(); }
+    const below = word.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom + AHEAD;
+    return Math.min(end(), scroller.scrollTop + Math.max(0, below));
+  };
+  const step = (now) => {
+    frame = 0;
+    if (!on || content.hidden) return;
+    const left = goal() - scroller.scrollTop;
+    const dt = Math.min(50, now - last);
+    last = now;
+    if (left > 0.5) go(still() || left < 1.5 ? scroller.scrollTop + left : scroller.scrollTop + Math.max(1, left * (1 - Math.exp(-dt / 110))));
+    if (left > 0.5 || leading) frame = requestAnimationFrame(step);
+  };
+  const wake = () => {
+    if (!on || frame) return;
+    last = performance.now();
+    frame = requestAnimationFrame(step);
+  };
+
+  scroller.addEventListener('scroll', () => {
+    if (Math.abs(scroller.scrollTop - own) <= 1) return;
+    // Not our doing: a wheel, a key, the scroll bar.
+    own = scroller.scrollTop;
+    set(end() - own < END);
+    wake();
+  });
+  // Upwards counts at once, however small the first movement is.
+  scroller.addEventListener('wheel', (e) => { if (e.deltaY < 0 && end() > 0) set(false); }, { passive: true });
+  const watch = new ResizeObserver(wake);
+  watch.observe(content);
+  watch.observe(scroller);
+  set(true);
+
+  return {
+    /** Follow again, whatever was scrolled before: the person sent something. */
+    start() { set(true); wake(); },
+    /** To the end at once: a chat was opened. */
+    jump() { leading = null; set(true); go(end()); wake(); },
+    /** Follow `word()` until it gives null, then the end. */
+    lead(word) { leading = word || null; wake(); },
+  };
 }
 
 /** Something worked: its green light comes on and sends out one ring. */

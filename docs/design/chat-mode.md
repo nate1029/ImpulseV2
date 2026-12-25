@@ -80,7 +80,8 @@ while people read.
 | Moment | Motion |
 |---|---|
 | Working | 4 × 4 discs turn over beside the words; a light passes over the words; the step before stands above, faded; a light travels round the message box |
-| An answer arrives | words fade in one by one in the field's blue and dry to the text colour (at most 2 s for the whole answer); afterwards it is plain text again |
+| An answer arrives | words fade in one by one in the field's blue and dry to the text colour (2 s for a short answer, at most 6 s for a long one); afterwards it is plain text again |
+| Anything new in the chat | the chat scrolls along with it; once the person scrolls it stays where they put it, until they are back at the end or send something |
 | Compiling, uploading | two rows of discs turn blue with the percentage; without one, a few discs travel along |
 | It worked | the green light comes on and sends out one ring, once |
 | Message box | send turns into stop; ideas roll through the box of a new chat |

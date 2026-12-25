@@ -15,7 +15,7 @@ import { refillWhen } from './credits-text.js';
 import { createBench } from './bench.js';
 import { closePopover, menu, popover } from './menu.js';
 import { ICON } from './icons.js';
-import { discMeter, flipDiscs, ideas, inkIn, lightUp, makeRoom, morph, opening, rollingNumber, slideSwitch, wordStack } from './motion.js';
+import { discMeter, flipDiscs, followEnd, ideas, inkIn, lightUp, makeRoom, morph, opening, rollingNumber, slideSwitch, wordStack } from './motion.js';
 import { avatar, fill, fmtCredits, h, icon, led, MOD, SHOW_IN_FOLDER, timeAgo, toast } from './dom.js';
 import { stepLabel } from './steps.js';
 import { verdictText } from '../verify.js';
@@ -80,6 +80,7 @@ const field = h('canvas', { class: 'v-field', 'aria-hidden': 'true' });
 const emptyState = h('div', { class: 'v-empty v-column' });
 const thread = h('div', { class: 'v-thread v-column', role: 'log', 'aria-label': 'Conversation', 'aria-live': 'polite' });
 const scroller = h('div', { class: 'v-scroll' }, emptyState, thread);
+const follow = followEnd(scroller, thread);
 
 // Dock: folder, composer, credits
 const folderChip = h('button', { type: 'button', class: 'v-folder-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Where the code goes' });
@@ -346,19 +347,12 @@ function renderThread() {
   fill(thread, ...messages.map(renderMessage).filter(Boolean));
   setEmpty(messages.length === 0);
   if (!messages.length) renderEmpty();
-  requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
-}
-
-function scrollIfNear() {
-  if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120) {
-    requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
-  }
+  requestAnimationFrame(() => follow.jump());
 }
 
 function append(node) {
-  const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+  // follow (motion.js) scrolls along, unless the person is reading further up.
   thread.append(node);
-  if (nearBottom) requestAnimationFrame(() => node.scrollIntoView({ block: 'end', behavior: 'smooth' }));
 }
 
 const FIXING = 'Fixing an error that came up';
@@ -484,7 +478,7 @@ async function send(textArg, { mode: modeArg, show, repair = null } = {}) {
   const asked = shown ? userMessage({ id: 'sending', text: shown }) : null;
   const live = liveMessage(repair ? FIXING : undefined);
   liveTurn = live;
-  if (asked) append(asked);
+  if (asked) { append(asked); follow.start(); }
   append(live.el);
   if (building) {
     bench.open('sim');
@@ -556,7 +550,7 @@ async function send(textArg, { mode: modeArg, show, repair = null } = {}) {
   } else {
     live.el.replaceWith(answerEl);
   }
-  if (ok) inkIn(answerEl.querySelector('.v-prose'));
+  if (ok) follow.lead(inkIn(answerEl.querySelector('.v-prose')));
   chats.set({ status: ok ? 'ok' : result?.stopped ? 'stopped' : 'error' });
   setBusy(false);
   renderChats();
@@ -860,15 +854,15 @@ function onBuildEvent(ev) {
     setEmpty(false);
     // During an agent turn the card goes above the live answer; otherwise at the end.
     const working = thread.querySelector('.v-msg-ai[aria-busy="true"]:not([data-build])');
-    if (working) { thread.insertBefore(liveBuild.el, working); scrollIfNear(); }
+    if (working) thread.insertBefore(liveBuild.el, working);
     else append(liveBuild.el);
     setAnnounce(`${title}…`, 'amber', { pulse: true });
     return;
   }
   if (!liveBuild || ev.jobId !== liveBuild.id) return;
-  if (ev.phase === 'output') { liveBuild.lines(ev.lines); scrollIfNear(); }
+  if (ev.phase === 'output') liveBuild.lines(ev.lines);
   else if (ev.phase === 'live') liveBuild.drawing(ev.line);
-  else if (ev.phase === 'stage') { liveBuild.stage(ev.label); scrollIfNear(); }
+  else if (ev.phase === 'stage') liveBuild.stage(ev.label);
   else if (ev.phase === 'progress') liveBuild.progress(ev.percent);
   else if (ev.phase === 'done') {
     const live = liveBuild;
