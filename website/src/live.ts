@@ -1,6 +1,6 @@
 // The live screen, /live/: stars and people as they come, with their names, on
 // a tablet that stays on. No page links here. What it shows and how it behaves
-// comes from /v1/live every few seconds; the remote (/live/remote/) sets it.
+// comes from /v1/live every second; the remote (/live/remote/) sets it.
 import './styles/base.css'
 import './styles/live.css'
 import './lib/shell'
@@ -15,13 +15,21 @@ import { tanks } from './live/tanks'
 
 const THEMES: Record<string, MakeTheme> = { flip, poster, loop, bench, tanks }
 interface Person { id: string; name: string | null; at: string }
-interface Side { count: number; recent: Person[]; ask?: boolean }
-interface Answer { stars: Side; users: Side; settings: { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number }; now: { show: string; id: string } | null }
+interface Side { count: number; recent: Person[] }
+/** `known`: GitHub tells the server about every star, with its name. `ask`: read the public number here as well. */
+interface Stars extends Side { known: boolean; ask: boolean }
+interface Answer { stars: Stars; users: Side; settings: { themes: string[]; themeSeconds: number; idleSeconds: number; nameSeconds: number }; now: { show: string; id: string } | null }
 interface Waiting extends Person { kind: Kind }
 
-const ASK_MS = 4000
-/** GitHub allows 60 questions an hour without a key. */
+const ASK_MS = 1000
+/** After an hour with nobody new, a forgotten screen asks less often: the host counts every question. */
+const REST_MS = 4000
+const REST_AFTER_MS = 60 * 60_000
+/** GitHub allows 60 questions an hour without a key, for everyone on the same network together. */
 const GITHUB_MS = 65_000
+const GITHUB_CHECK_MS = 5 * 60_000
+/** When others wait, a name gives way after this long. */
+const TURN_MS = 4500
 /** Someone who came longer ago than this is counted, not announced: the screen was off. */
 const NEWS_MS = 5 * 60_000
 const STRIP = 14
@@ -35,18 +43,19 @@ const seen = new Set<string>()
 let theme: Theme | null = null
 let playing = ''
 let changing = false
-let since = 0, quietSince = 0, busyUntil = 0, extraUntil = 0, extras = 0, doneNow = ''
+let since = 0, quietSince = 0, busyUntil = 0, turnUntil = 0, newsAt = performance.now(), extraUntil = 0, extras = 0, doneNow = ''
 
 /* ── What is new ── */
 
-/** When the server has no GitHub token, the screen asks GitHub how many stars there are. Who gave them stays unknown. */
+/** The public number, straight from GitHub. Who gave the stars stays unknown, and it can be a minute old. */
 async function askGitHub() {
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}`, { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
     const count: number = (await res.json()).stargazers_count
     const before = github
-    const more = before ? Math.min(8, Math.max(0, count - before.count)) : 0
+    // When the server hears from GitHub, names come from there; this only corrects the number.
+    const more = before && !answer?.stars.known ? Math.min(8, Math.max(0, count - before.count)) : 0
     const at = new Date().toISOString()
     github = { count, recent: [...Array.from({ length: more }, (_, i) => ({ id: `star-${count - i}-${at}`, name: null, at })), ...before?.recent ?? []].slice(0, 8) }
   } catch (e) { console.warn('GitHub did not answer', e) }
@@ -59,7 +68,15 @@ async function ask() {
     if (!res.ok) throw new Error(String(res.status))
     answer = await res.json() as Answer
     missed = 0
-    if (answer.stars.ask && performance.now() > nextGitHub) { nextGitHub = performance.now() + GITHUB_MS; await askGitHub() }
+    const { ask, known } = answer.stars
+    // GitHub just spoke to the server: what was read here before is older.
+    if (!ask) { github = null; nextGitHub = 0 }
+    // Nobody waits for GitHub, except the very first picture.
+    else if (performance.now() >= nextGitHub) {
+      nextGitHub = performance.now() + (known ? GITHUB_CHECK_MS : GITHUB_MS)
+      const read = askGitHub().then(() => { if (theme) take() })
+      if (!theme && !known) await read
+    }
     take()
   } catch { missed++ }
   state()
@@ -70,17 +87,23 @@ function state() {
   badge.dataset.state = missed > 2 ? 'off' : 'live'
 }
 
+/** The stars as they are known best. */
+function stars(): Side {
+  const s = answer!.stars
+  return s.ask && github ? { count: github.count, recent: s.known ? s.recent : github.recent } : s
+}
+
 /** Works out who came since the last answer. */
 function take() {
   if (!answer) return
-  const { stars, users } = answer
-  const all = stars.ask && github ? github : stars
+  const { users } = answer
+  const all = stars()
   real = { star: all.count, user: users.count }
   const people: Waiting[] = [...all.recent.map(p => ({ ...p, kind: 'star' as const })), ...users.recent.map(p => ({ ...p, kind: 'user' as const }))]
   const first = !theme
   for (const p of people.filter(p => !seen.has(p.id)).sort((a, b) => a.at.localeCompare(b.at))) {
     seen.add(p.id)
-    if (!first && Date.now() - Date.parse(p.at) < NEWS_MS) queue.push(p)
+    if (!first && Date.now() - Date.parse(p.at) < NEWS_MS) { queue.push(p); newsAt = performance.now() }
   }
   // A paper entry taken back on the remote is no longer waiting either.
   queue = queue.filter(q => people.some(p => p.id === q.id) || !q.id.startsWith('paper-'))
@@ -99,11 +122,10 @@ function settle() {
   theme?.show(now)
 }
 
-/* ── The names along the bottom ── */
+/* ── The names along the bottom: at once, also of those whose turn is still to come ── */
 
 function names(people: Waiting[]) {
-  const waiting = new Set(queue.map(q => q.id))
-  const list = people.filter(p => p.name && !waiting.has(p.id)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, STRIP)
+  const list = people.filter(p => p.name).sort((a, b) => b.at.localeCompare(a.at)).slice(0, STRIP)
   $('#invite').hidden = list.length > 0
   const old = new Map([...strip.children].map(c => [(c as HTMLElement).dataset.id!, c as HTMLElement]))
   strip.replaceChildren(...list.map((p) => {
@@ -159,7 +181,7 @@ async function go(name: string) {
   if (!opening && !still) { await new Promise(r => setTimeout(r, 120)); await sweep(1, 0, 650) }
   draw(0)
   since = quietSince = performance.now()
-  extraUntil = busyUntil = 0
+  extraUntil = busyUntil = turnUntil = 0
   changing = false
 }
 
@@ -168,16 +190,18 @@ async function go(name: string) {
 function tick() {
   if (!theme || !answer || changing) return
   const now = performance.now(), { themes, themeSeconds, idleSeconds, nameSeconds } = answer.settings
-  if (queue.length && (now > busyUntil || now < extraUntil)) {
+  if (queue.length && (now > busyUntil || now > turnUntil || now < extraUntil)) {
     const next = queue.shift()!
-    // With a crowd at the door everyone gets a shorter turn.
-    const hold = (queue.length > 2 ? Math.max(3, nameSeconds / 2) : nameSeconds) * 1000
+    // Someone else is still large: finish their numbers before the next one starts.
+    if (now < busyUntil && now > extraUntil) theme.show(shown)
     const before = shown[next.kind]
     shown = standing()
-    busyUntil = now + theme.arrive({ kind: next.kind, name: next.name ?? '', goal: shown[next.kind] > before && isGoal(shown[next.kind]), hold }, shown)
+    const goal = shown[next.kind] > before && isGoal(shown[next.kind])
+    busyUntil = now + theme.arrive({ kind: next.kind, name: next.name ?? '', goal, hold: nameSeconds * 1000 }, shown)
+    // A round number is celebrated to the end.
+    turnUntil = goal ? busyUntil : now + TURN_MS
     extraUntil = 0
     quietSince = busyUntil
-    names([...seenPeople()])
     return
   }
   const wish = answer.now
@@ -194,14 +218,8 @@ function tick() {
     return
   }
   if (!still && (idleSeconds || quietSince === -Infinity) && now - quietSince > idleSeconds * 1000) {
-    busyUntil = extraUntil = quietSince = now + theme.extra(extras++)
+    busyUntil = extraUntil = turnUntil = quietSince = now + theme.extra(extras++)
   }
-}
-/** Everyone in the latest answer. */
-function* seenPeople(): Generator<Waiting> {
-  if (!answer) return
-  for (const p of answer.stars.ask && github ? github.recent : answer.stars.recent) yield { ...p, kind: 'star' }
-  for (const p of answer.users.recent) yield { ...p, kind: 'user' }
 }
 
 /* ── A screen that stays on ── */
@@ -214,5 +232,5 @@ $('#screen').addEventListener('click', () => { stayOn(); (document.fullscreenEle
 let hide = 0
 addEventListener('pointermove', () => { document.body.classList.remove('still'); clearTimeout(hide); hide = window.setTimeout(() => document.body.classList.add('still'), 2500) })
 
-async function run() { for (;;) { if (!document.hidden) await ask(); await new Promise(r => setTimeout(r, ASK_MS)) } }
+async function run() { for (;;) { if (!document.hidden) await ask(); await new Promise(r => setTimeout(r, performance.now() - newsAt > REST_AFTER_MS ? REST_MS : ASK_MS)) } }
 document.fonts.load('800 40px "Schibsted Grotesk Variable"').finally(() => { stayOn(); run(); setInterval(tick, 200) })

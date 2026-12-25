@@ -62,6 +62,8 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.post('/v1/live-name', (c) => account.liveName(c.req.raw));
   // The live screen (website/live/): open to anyone, no addresses or full names in it.
   app.get('/v1/live', () => live.show());
+  // GitHub calls this when someone stars the repository; its signature is checked.
+  app.post('/v1/live/github', (c) => live.github(c.req.raw));
   // Learning from fixes: the apps share (error, fix) records and ask for known fixes.
   app.post('/v1/learn/fixes', (c) => learning.share(c.req.raw));
   app.get('/v1/learn/fixes', (c) => learning.known(c.req.raw));

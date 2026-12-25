@@ -13,6 +13,7 @@ Online it runs inside the website's Vercel project, on the website's address
 | `/v1/config`, `/v1/me`, `/v1/models`, `/v1/usage`, `/v1/plans`, `/v1/upgrade-request` | What the app reads about the account |
 | `/v1/feedback`, `/v1/live-name` | A few words from someone who signed up; whether the live screen may show their first name |
 | `/v1/live` | What the live screen shows: numbers, first names people agreed to, its settings. Open to anyone |
+| `/v1/live/github` | GitHub calls this when someone stars the repository; the signature is checked ([LIVE.md](../docs/LIVE.md)) |
 | `/admin/api/*` | The console's API and the live screen's remote (admins only, changes audited) |
 
 ## Run it on your computer

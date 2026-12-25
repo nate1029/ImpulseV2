@@ -1,58 +1,15 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from './helpers.js';
-import { createStarReader } from '../src/stars.js';
-import { createLiveApi, firstName } from '../src/live.js';
-
-/** GitHub's stargazer pages, oldest first, for `count` people. */
-function fakeGitHub(state) {
-  const calls = [];
-  const fetchImpl = async (url, { headers }) => {
-    calls.push({ url, headers });
-    if (state.down) return new Response('{}', { status: 403 });
-    const page = Number(new URL(url).searchParams.get('page'));
-    const per = Number(new URL(url).searchParams.get('per_page'));
-    const last = Math.max(1, Math.ceil(state.count / per));
-    const people = [];
-    for (let i = (page - 1) * per; i < Math.min(state.count, page * per); i++) people.push({ starred_at: new Date(1.7e12 + i * 1000).toISOString(), user: { login: `maker-${i + 1}` } });
-    return Response.json(people, { headers: page < last ? { link: `<https://api.github.com/x?per_page=${per}&page=${page + 1}>; rel="next", <https://api.github.com/x?per_page=${per}&page=${last}>; rel="last"` } : {} });
-  };
-  return { fetchImpl, calls };
-}
-
-describe('stars from GitHub', () => {
-  test('counts across pages, follows new pages and lost stars, and costs one request once it knows the page', async () => {
-    const state = { count: 0 };
-    const { fetchImpl, calls } = fakeGitHub(state);
-    const read = createStarReader({ fetch: fetchImpl, token: 'test-token' });
-    assert.deepEqual(await read(), { count: 0, recent: [] });
-    for (const count of [1, 99, 100, 101, 102, 350, 299, 300, 200]) {
-      state.count = count;
-      const r = await read();
-      assert.equal(r.count, count, `count ${count}`);
-      assert.equal(r.recent[0].name, `maker-${count}`, `newest of ${count}`);
-      assert.ok(r.recent.length <= 8);
-    }
-    calls.length = 0;
-    await read();
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].headers.authorization, 'Bearer test-token');
-  });
-
-  test('the newest names stay visible when a page has just begun', async () => {
-    const state = { count: 100 };
-    const read = createStarReader({ fetch: fakeGitHub(state).fetchImpl, token: 'test-token' });
-    await read();
-    state.count = 101;
-    assert.deepEqual((await read()).recent.slice(0, 3).map((p) => p.name), ['maker-101', 'maker-100', 'maker-99']);
-  });
-});
+import { createHmac } from 'node:crypto';
+import { REPO, starSecret } from '../src/stars.js';
+import { firstName } from '../src/live.js';
 
 describe('the live screen and feedback', () => {
   let t; let owner; let member;
   const write = (token) => ({ ...t.bearer(token), 'x-impulse-admin': '1' });
   // The answer is kept for a moment; a real screen asks again.
-  const show = async () => { await new Promise((r) => setTimeout(r, 1550)); return (await t.request('/v1/live')).json(); };
+  const show = async () => { await new Promise((r) => setTimeout(r, 450)); return (await t.request('/v1/live')).json(); };
   const age = (id) => t.pool.query(`update "user" set "createdAt" = now() - interval '1 hour' where id = $1`, [id]);
 
   before(async () => {
@@ -80,22 +37,46 @@ describe('the live screen and feedback', () => {
     assert.equal((await again.json()).liveName, null, 'signing in again does not switch it back on');
   });
 
-  test('without a GitHub token the screen is told to ask GitHub itself', async () => {
-    const live = await show();
-    assert.deepEqual(live.stars, { count: 0, recent: [], ask: true });
-  });
+  test('GitHub tells about stars: counted and named at once, and only with the right signature', async () => {
+    const remote = async () => (await t.request('/admin/api/live', { headers: t.bearer(owner.token) })).json();
+    const { github } = await remote();
+    assert.equal(github.heard, null);
+    const call = (event, told, { secret = github.secret, form = false, repo = REPO } = {}) => {
+      const json = JSON.stringify({ ...told, repository: { full_name: repo, stargazers_count: told.count } });
+      const body = form ? new URLSearchParams({ payload: json }).toString() : json;
+      return t.request('/v1/live/github', { method: 'POST', body, headers: { 'x-github-event': event, 'x-hub-signature-256': `sha256=${createHmac('sha256', secret).update(body).digest('hex')}` } });
+    };
+    const star = (login, count, at, more) => call('star', { action: 'created', sender: { login }, starred_at: at, count }, more);
+    assert.deepEqual((await show()).stars, { count: 0, recent: [], known: false, ask: true }, 'not connected: the screen asks GitHub itself');
 
-  test('with a token the stars come along, and an outage keeps the last number', async () => {
-    const state = { count: 7 };
-    const { fetchImpl } = fakeGitHub(state);
-    const live = createLiveApi({ pool: t.pool, config: { githubToken: 'x' }, log: () => {}, fetch: fetchImpl });
-    const first = await (await live.show()).json();
-    assert.equal(first.stars.count, 7);
-    assert.equal(first.stars.recent[0].name, '@maker-7');
-    assert.equal(first.stars.ask, undefined);
-    state.down = true;
-    const down = createLiveApi({ pool: t.pool, config: { githubToken: 'x' }, log: () => {}, fetch: fetchImpl });
-    assert.equal((await (await down.show()).json()).stars.ask, true, 'never answered yet: the screen asks');
+    assert.equal((await star('intruder', 999, null, { secret: 'guess' })).status, 401);
+    assert.equal((await t.request('/v1/live/github', { method: 'POST', body: '{}' })).status, 401);
+    assert.equal((await star('elsewhere', 999, null, { repo: 'someone/else' })).status, 400);
+    assert.equal((await show()).stars.known, false, 'none of that counted');
+
+    assert.equal((await call('ping', { count: 4 })).status, 200, 'GitHub says hello once it is connected');
+    assert.deepEqual((await show()).stars, { count: 4, recent: [], known: true, ask: false });
+    assert.equal((await star('ada', 5, '2026-12-25T10:00:00Z')).status, 200);
+    // No waiting: the server that heard it answers with it straight away.
+    const live = await (await t.request('/v1/live')).json();
+    assert.equal(live.stars.count, 5);
+    assert.deepEqual(live.stars.recent.map((r) => r.name), ['@ada']);
+    assert.equal((await star('grace', 6, '2026-12-25T10:00:05Z', { form: true })).status, 200, "GitHub's other content type");
+    assert.equal((await call('push', { count: 6 })).status, 202);
+    assert.deepEqual((await show()).stars.recent.map((r) => r.name), ['@grace', '@ada']);
+
+    assert.equal((await call('star', { action: 'deleted', sender: { login: 'ada' }, starred_at: null, count: 5 })).status, 200);
+    const less = (await show()).stars;
+    assert.deepEqual([less.count, less.recent.map((r) => r.name)], [5, ['@grace']], 'a star taken back is gone');
+    await star('grace', 5, '2026-12-25T11:00:00Z');
+    assert.notEqual((await show()).stars.recent[0].id, less.recent[0].id, 'starring again is news again');
+
+    await t.pool.query(`update app_setting set value = jsonb_set(value::jsonb, '{at}', '"2026-01-01T00:00:00Z"') where key = 'stars'`);
+    assert.deepEqual([(await show()).stars.ask, (await show()).stars.count], [true, 5], 'long quiet: the screen checks the number itself');
+    assert.ok((await remote()).github.heard);
+    assert.ok(!JSON.stringify(live).includes(github.secret) && github.secret === starSecret(t.config));
+    await t.pool.query(`delete from app_setting where key = 'stars'`);
+    await t.pool.query('delete from star');
   });
 
   test('the remote is for admins, with the admin header', async () => {

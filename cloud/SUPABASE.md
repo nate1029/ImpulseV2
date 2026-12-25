@@ -64,7 +64,6 @@ repository.
 | `SUPABASE_URL` | `https://<ref>.supabase.co` |
 | `SUPABASE_ANON_KEY` | Supabase › Project Settings › API keys: the public key |
 | `SUPABASE_SERVICE_ROLE_KEY` | the same page: the secret key |
-| `GITHUB_TOKEN` | optional: any GitHub token without permissions, for the names of people who star the repository ([LIVE.md](../docs/LIVE.md)) |
 | `ADMIN_EMAILS` | your Google or GitHub address; it becomes the admin at its first sign-in |
 | `OPENAI_API_KEY` and/or `ANTHROPIC_API_KEY` | Impulse's own keys, which pay for everyone's requests: set a spending limit at the vendor too |
 

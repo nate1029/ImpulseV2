@@ -31,8 +31,6 @@ export function loadConfig(env = process.env) {
         apiKey: env.ANTHROPIC_API_KEY || '',
         baseURL: (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, ''),
       },
-      // Who starred the repository, for the live screen: any GitHub token, no permissions needed. Without it the screen shows only how many.
-      githubToken: env.GITHUB_TOKEN || '',
       adminEmails: list(env.ADMIN_EMAILS).map((e) => e.toLowerCase()),
     },
   };
