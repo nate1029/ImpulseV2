@@ -33,12 +33,17 @@ export class Panel {
     })
   }
 
-  /** Send a new picture: discs flip in a sweep from the left. */
-  show(draw: (g: Grid) => void, sweep = 0.35) {
+  /** Send a new picture: discs flip in a sweep from the left, or from the middle outwards. */
+  show(draw: (g: Grid) => void, sweep = 0.35, middle = false) {
     const before = this.grid.data.slice()
     this.grid.clear()
     draw(this.grid)
-    for (let i = 0; i < before.length; i++) if (before[i] !== this.grid.data[i]) this.wait[i] = (i % this.grid.w) / this.grid.w * sweep + Math.random() * 0.07
+    const { w, h } = this.grid
+    for (let i = 0; i < before.length; i++) {
+      if (before[i] === this.grid.data[i]) continue
+      const along = middle ? Math.hypot(i % w - w / 2, Math.floor(i / w) - h / 2) / Math.hypot(w / 2, h / 2) : (i % w) / w
+      this.wait[i] = along * sweep + Math.random() * 0.07
+    }
   }
 
   step(dt: number, instant = false) {

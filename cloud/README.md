@@ -11,7 +11,9 @@ Online it runs inside the website's Vercel project, on the website's address
 |---|---|
 | `/ai/v1/messages` | The AI gateway: Anthropic's Messages API, authenticated with an Impulse session, charged in credits |
 | `/v1/config`, `/v1/me`, `/v1/models`, `/v1/usage`, `/v1/plans`, `/v1/upgrade-request` | What the app reads about the account |
-| `/admin/api/*` | The console's API (admins only, audited) |
+| `/v1/feedback`, `/v1/live-name` | A few words from someone who signed up; whether the live screen may show their first name |
+| `/v1/live` | What the live screen shows: numbers, first names people agreed to, its settings. Open to anyone |
+| `/admin/api/*` | The console's API and the live screen's remote (admins only, changes audited) |
 
 ## Run it on your computer
 
@@ -47,11 +49,12 @@ verified email; the console is at `/admin/`.
 
 ## The admin console
 
-`/admin/` has five pages: **Overview** (users, active users, paid plans,
+`/admin/` has these pages: **Overview** (users, active users, paid plans,
 today's upstream spend against the daily cap, open requests, request
 and cost charts, cost by model, top users), **Users** (search, plan, credits,
 grants, suspend, sign out everywhere), **Requests** (messages from the
-contact button: give credits or decline), **Settings** (welcome
+contact button: give credits or decline), **Feedback** (what people wrote,
+who they are and whose words they were; download as a spreadsheet), **Settings** (welcome
 credits, credits per dollar and markup, each plan's name, credits per period,
 refill period in hours or a calendar month, price and models; the enabled and
 default models; rate limit and daily budget; maintenance mode and an

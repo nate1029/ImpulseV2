@@ -33,6 +33,10 @@ This repository is public: never write passwords, keys or email addresses here.
   or Anthropic › the answer streams back › the credits used are taken off.
 - **With their own key**, the app talks to OpenAI or Anthropic directly: no
   server of ours and no credits.
+- **Feedback:** the sign-up card or `/account/` › table `feedback`, always with
+  the account › admin console › **Feedback**.
+- **The live screen:** `/live/` on a tablet shows stars and people as they come;
+  admins steer it from `/live/remote/`. See [LIVE.md](LIVE.md).
 - **More credits:** contact form (app, or `/account/`) › admin console ›
   **Requests** › **Give credits**. Nothing is sold online.
 - **Building and uploading a sketch** happens on the person's computer with
@@ -59,6 +63,7 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 | Partner's website repository | `github.com/Meet-1010/impulse-main-website`, private | GitHub `Meet-1010` | replaced by `website/` here |
 | Partner's repository | `github.com/Meet-1010/Impulse-IDE-v2` | GitHub `Meet-1010` | separate history, old cloud; never merge whole |
 | Old cloud server | Google Cloud Run, `impulse-cloud-1008821972739.us-west1.run.app` | unknown | still answers, nobody can sign in; to be shut down |
+| GitHub token for the live screen | `GITHUB_TOKEN` in Vercel | any GitHub account | **not set yet**: stars are counted, not named |
 | Domain | none yet | | |
 | Signing certificates | none: Windows and Mac warn on install | | |
 
@@ -79,13 +84,14 @@ More: [ARCHITECTURE.md](../ARCHITECTURE.md) (how the code works),
 [SUPABASE.md](../cloud/SUPABASE.md) (accounts setup),
 [website/README.md](../website/README.md) (putting it online), [RELEASE.md](RELEASE.md),
 [BUILD_AND_SIGN.md](BUILD_AND_SIGN.md), [TESTING.md](TESTING.md),
-[CHANGELOG.md](../CHANGELOG.md) (what users notice).
+[LIVE.md](LIVE.md) (the live screen), [CHANGELOG.md](../CHANGELOG.md) (what users notice).
 
 ## 4. If this changes, change these too
 
 | Change | Also change |
 |---|---|
 | The site's address | `impulse.cloudUrl` and `homepage` in `package.json`; `website/index.html` (preview image); `README.md`, `PRIVACY.md`, `cloud/SUPABASE.md`, `CHANGELOG.md`, this file. Supabase Site URL and redirect URLs. Google Branding: home page, privacy link, authorized domain. GitHub OAuth app homepage. Then a new app release: **the address is built into the app**, so keep the old one working |
+| The site's address or the repository | also the scan codes in `website/src/live/codes.ts` and `REPO` in `cloud/src/stars.js` |
 | The Supabase project | `DATABASE_URL` and the three `SUPABASE_` values in Vercel and in `cloud/.env`; the callback address at Google and GitHub |
 | A key or password | Vercel and `cloud/.env`, deploy again; then revoke the old one |
 | Where releases live | `build.publish` in `package.json`; `website/src/lib/release.ts`; `PRIVACY.md` |
@@ -139,11 +145,19 @@ build fails, the version before it keeps running.
 | 2026-12 | The cloud moves to the Impulse Gmail | the project's accounts in one place |
 | 2026-12 | Changed: website, server and admin console are one Vercel project on one address. No Render | one host, one address, one sign-in; nothing falls asleep |
 | 2026-12 | Changed: problem reports and privacy questions go to `nate1029/ImpulseV2`; deleting an account goes through the contact form | the partner's repository is not where the app lives; an issue is public |
+| 2026-12 | The live screen shows a first name only after its owner agreed, and says Demo while made-up entries are counted | names are personal; made-up people must not pass for real ones |
+| 2026-12 | Feedback says whose words it is: their own, suggested by the website, or suggested and changed | a suggested sentence is a weaker answer than an own one |
+| 2026-12 | The app's small animations, chosen by the partner; the status is a stack of two lines | still one status, now with what came before |
 
 ## 8. What was done
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-25** A live screen at `/live/` with five designs, its remote at
+  `/live/remote/`, feedback while signing up with a page for it in the admin
+  console, and new small animations in the app. Database file `006`. Checked with
+  a test database and a stand-in for Supabase (95 server tests), in Chrome at
+  tablet and phone sizes; not on a real tablet, and not with a GitHub token on the server.
 - **2026-12-25** One logo everywhere: the loop with the dot (`website/brand/`) is
   now also the app's icon, the mark in the app's sidebar, the admin console's
   and the one on the page after signing in. The old zigzag is gone. Installed

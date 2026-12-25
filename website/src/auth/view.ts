@@ -1,5 +1,6 @@
 // The way in: one card with two buttons, in a dialog or on the account page.
 // Signing up and signing in are the same thing; only the words differ.
+import { keepWelcome, keptWelcome, mountFeedback } from '../kit/welcome'
 import { lap, markSvg } from '../lib/mark'
 import { AccountError, openAccounts, type Provider } from './accounts'
 
@@ -13,6 +14,7 @@ const CLOSE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="
 const HTML = `
 <section class="card">
   <button type="button" class="icon-btn card-close" data-close aria-label="Close">${CLOSE}</button>
+  <div class="card-way">
   <div class="card-mark">${markSvg(40)}</div>
   <div class="card-in">
     <h1 tabindex="-1" data-title></h1>
@@ -23,8 +25,11 @@ const HTML = `
     </div>
     <p class="error" role="alert" hidden></p>
     <p class="links"><span data-swap></span></p>
+    <label class="agree" data-up><input type="checkbox" id="show-name" /><span>Show my first name on Impulse’s live screen when I join</span></label>
     <p class="fine">We never see your password. <a href="/privacy/">Privacy</a></p>
   </div>
+  </div>
+  <form class="card-tell" data-up></form>
 </section>`
 
 export function mountAuth(host: HTMLElement, { close }: { close?: () => void } = {}): AuthView {
@@ -35,8 +40,20 @@ export function mountAuth(host: HTMLElement, { close }: { close?: () => void } =
   const fail = (message = '') => { error.textContent = message; error.hidden = !message }
   $('[data-close]').hidden = !close
 
+  // The questions are only for people who are signing up, and never in the way of it.
+  const agree = $<HTMLInputElement>('#show-name')
+  const tell = $<HTMLFormElement>('.card-tell')
+  const save = () => { const said = feedback.read(); if (agree.checked || said.message || said.topics.length || keptWelcome()) keepWelcome({ show: agree.checked, ...said }) }
+  const feedback = mountFeedback(tell, save)
+  const before = keptWelcome()
+  if (before) { agree.checked = before.show; feedback.fill(before) }
+  agree.addEventListener('change', save)
+  tell.addEventListener('submit', e => e.preventDefault())
+
   function show(way: Way, problem?: string) {
     const up = way === 'sign-up'
+    $('.card').classList.toggle('wide', up)
+    for (const part of host.querySelectorAll<HTMLElement>('[data-up]')) part.hidden = !up
     $('[data-title]').textContent = up ? 'Create your account' : 'Welcome back'
     $('[data-sub]').textContent = up ? 'It’s free. Next, you can download Impulse.' : 'Sign in to get your downloads and credits.'
     $('[data-swap]').innerHTML = up

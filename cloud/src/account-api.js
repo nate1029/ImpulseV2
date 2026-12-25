@@ -5,6 +5,7 @@ import { MODELS, relativeCost, servableModels } from './pricing.js';
 import { describe, getAccount } from './credits.js';
 import { PLAN_IDS } from './settings.js';
 import { ROUTE_KINDS, chooseModel } from './routing.js';
+import { firstName } from './live.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 const fail = (status, error, message) => json({ error, message }, status);
@@ -64,6 +65,8 @@ export function createAccountApi({ pool, auth, settings, config }) {
         isAdmin: who.user.role === 'admin',
         announcement: s.announcement || null,
         maintenance: !!s.maintenance,
+        liveName: who.user.live_name || null,
+        gaveFeedback: (await pool.query('select 1 from feedback where user_id = $1 limit 1', [who.user.id])).rowCount > 0,
       };
       // Credits start once the address is verified (a code, or Google/GitHub).
       if (!who.user.emailVerified) return json({ ...base, needsVerification: true, credits: null });
@@ -167,6 +170,36 @@ export function createAccountApi({ pool, auth, settings, config }) {
         checkout: false,
         pendingRequest: rows[0] ? { plan: rows[0].plan, at: new Date(rows[0].created_at).toISOString() } : null,
       });
+    },
+
+    /** A few words from someone who signed up, kept with their account. */
+    async feedback(request) {
+      const who = await signedIn(request);
+      if (who.error) return who.error;
+      const b = await request.json().catch(() => null);
+      const message = typeof b?.message === 'string' ? b.message.trim().slice(0, 1000) : '';
+      if (!message) return fail(400, 'invalid_request', 'Write a few words first.');
+      const topics = (Array.isArray(b.topics) ? b.topics : []).filter((t) => typeof t === 'string' && t.length <= 40).slice(0, 10);
+      const origin = ['own', 'suggested', 'edited'].includes(b.origin) ? b.origin : 'own';
+      const source = b.source === 'account' ? 'account' : 'sign-up';
+      const { rowCount } = await pool.query(
+        `insert into feedback (user_id, message, topics, origin, source)
+         select $1, $2, $3, $4, $5 where (select count(*) from feedback where user_id = $1 and created_at > now() - interval '1 day') < 20`,
+        [who.user.id, message, topics, origin, source],
+      );
+      if (!rowCount) return fail(429, 'too_many', 'That is a lot for one day. Thank you! Come back tomorrow.');
+      return json({ ok: true });
+    },
+
+    /** May the live screen show this person's first name? It is taken from their account, never typed. */
+    async liveName(request) {
+      const who = await signedIn(request);
+      if (who.error) return who.error;
+      const b = await request.json().catch(() => null);
+      if (typeof b?.show !== 'boolean') return fail(400, 'invalid_request', 'Say yes or no.');
+      const name = b.show ? firstName(who.user.name) || null : null;
+      await pool.query('update "user" set live_name = $2 where id = $1', [who.user.id, name]);
+      return json({ ok: true, liveName: name });
     },
 
     async requestUpgrade(request) {

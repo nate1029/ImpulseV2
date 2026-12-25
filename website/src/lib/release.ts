@@ -1,6 +1,6 @@
 // The installers people get after signing in: whatever GitHub's newest published release holds.
 // Publishing a release is all it takes; nothing changes here.
-const REPO = 'nate1029/ImpulseV2'
+export const REPO = 'nate1029/ImpulseV2'
 export const RELEASES = `https://github.com/${REPO}/releases`
 
 export type System = 'mac' | 'windows' | 'linux'

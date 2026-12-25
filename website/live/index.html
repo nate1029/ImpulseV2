@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Impulse, live</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0c0c0d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="screen">
+      <main id="stage" aria-live="off"></main>
+      <canvas id="curtain" aria-hidden="true"></canvas>
+    </div>
+    <footer class="strip" aria-label="Who came last">
+      <span id="badge" data-state="live">Live</span>
+      <p id="invite">Star us or sign up, and your name can show here.</p>
+      <ul id="names" aria-live="polite"></ul>
+    </footer>
+    <script type="module" src="/src/live.ts"></script>
+  </body>
+</html>

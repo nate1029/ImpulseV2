@@ -10,6 +10,7 @@ import { createAccountApi } from './account-api.js';
 import { createAdminApi } from './admin-api.js';
 import { createLearningApi } from './learning.js';
 import { createEmbedder } from './embed.js';
+import { createLiveApi } from './live.js';
 
 /**
  * @param {{
@@ -29,7 +30,8 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   const deps = { config, pool, auth, settings, budget, background: runInBackground, log, fetch: fetchImpl };
   const gateway = createGateway(deps);
   const account = createAccountApi(deps);
-  const admin = createAdminApi(deps);
+  const live = createLiveApi(deps);
+  const admin = createAdminApi({ ...deps, live });
   // Embeddings for semantic fix/recipe lookup; degrades to exact match without an OpenAI key.
   const embed = createEmbedder(config, fetchImpl || globalThis.fetch);
   const learning = createLearningApi({ ...deps, embed });
@@ -56,6 +58,10 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.get('/v1/usage', (c) => account.usage(c.req.raw));
   app.get('/v1/plans', (c) => account.plans(c.req.raw));
   app.post('/v1/upgrade-request', (c) => account.requestUpgrade(c.req.raw));
+  app.post('/v1/feedback', (c) => account.feedback(c.req.raw));
+  app.post('/v1/live-name', (c) => account.liveName(c.req.raw));
+  // The live screen (website/live/): open to anyone, no addresses or full names in it.
+  app.get('/v1/live', () => live.show());
   // Learning from fixes: the apps share (error, fix) records and ask for known fixes.
   app.post('/v1/learn/fixes', (c) => learning.share(c.req.raw));
   app.get('/v1/learn/fixes', (c) => learning.known(c.req.raw));
@@ -78,6 +84,11 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.put('/admin/api/settings', (c) => admin.putSettings(c.req.raw));
   app.get('/admin/api/requests', (c) => admin.requests(c.req.raw));
   app.post('/admin/api/requests/:id', (c) => admin.decide(c.req.raw, c.req.param('id')));
+  app.get('/admin/api/feedback', (c) => admin.feedback(c.req.raw));
+  app.get('/admin/api/live', (c) => admin.live(c.req.raw));
+  app.post('/admin/api/live', (c) => admin.changeLive(c.req.raw));
+  app.post('/admin/api/live/demo', (c) => admin.addDemo(c.req.raw));
+  app.post('/admin/api/live/demo/clear', (c) => admin.clearDemo(c.req.raw));
   app.get('/admin/api/audit', (c) => admin.audit(c.req.raw));
   app.get('/admin/api/learning', (c) => admin.learning(c.req.raw));
 

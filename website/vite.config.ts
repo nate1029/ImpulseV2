@@ -28,7 +28,7 @@ export default defineConfig({
   preview: { port: 5191, strictPort: true, proxy },
   build: {
     target: 'es2022',
-    // Three static pages: home, the account page and the privacy policy. The admin console is in public/admin/.
-    rollupOptions: { input: { home: resolve(root, 'index.html'), account: resolve(root, 'account/index.html'), privacy: resolve(root, 'privacy/index.html') } },
+    // The static pages. The live screen and its remote are not linked from anywhere. The admin console is in public/admin/.
+    rollupOptions: { input: { home: resolve(root, 'index.html'), account: resolve(root, 'account/index.html'), privacy: resolve(root, 'privacy/index.html'), live: resolve(root, 'live/index.html'), remote: resolve(root, 'live/remote/index.html') } },
   },
 })

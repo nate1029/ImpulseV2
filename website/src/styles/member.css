@@ -37,6 +37,11 @@
 .used th, .used td { padding: 12px 0; border-bottom: 1px solid var(--v-line); text-align: left; font-weight: 400; }
 .used th { color: var(--v-text-3); }
 .used :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.tell { display: grid; gap: 20px; padding: clamp(48px, 6vw, 84px) var(--pad); background: #dcebfb; }
+.tell form { max-width: 720px; }
+.tell h2 { font-size: clamp(27px, 2.7vw, 38px); line-height: 1.05; font-weight: 800; letter-spacing: -0.04em; }
+.tell > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.tell .btn.primary { min-height: 52px; padding: 0 26px; font-size: 17px; }
 .end { display: flex; justify-content: space-between; gap: 24px; padding: 26px var(--pad); background: var(--coal); }
 .end a { padding: 8px 0; color: #d0d0d6; text-decoration: underline; text-underline-offset: 3px; }
 .greeting, .end { --v-focus: var(--sun); }
