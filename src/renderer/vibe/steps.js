@@ -30,6 +30,7 @@ const TOOL_STEPS = {
   get_available_baud_rates: 'Reading the baud rate',
   edit_code: 'Writing the code',
   set_editor_code: 'Writing the code',
+  use_finished_project: 'Starting from a project that worked',
   replace_in_code: 'Writing the code',
   save_sketch: 'Saving',
   compile_sketch: 'Compiling the code',

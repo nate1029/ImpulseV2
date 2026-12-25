@@ -6,6 +6,8 @@ const { boundedOutput } = require('./retain');
 const { circuitToolResult } = require('../knowledge/circuitFacts');
 const { checkSketchPins, pinReport } = require('../knowledge/pinCheck');
 const BoardKnowledge = require('../knowledge/boardKnowledge');
+const { checkPartNames } = require('../knowledge/partsTogether');
+const { LibrarySearch } = require('../knowledge/librarySearch');
 const { findComponents, componentText, familyKey, COMPONENTS } = require('../knowledge/components');
 
 /**
@@ -26,6 +28,11 @@ class ToolExecutor {
     // What the agent knows about boards, chips and components (read from the installed cores).
     this.boardKnowledge = arduinoService && typeof arduinoService.runCommand === 'function'
       ? new BoardKnowledge((args, opts) => arduinoService.runCommand(args, opts))
+      : null;
+
+    // The functions and examples of the libraries installed here (knowledge/librarySearch.js).
+    this.librarySearch = arduinoService?.libraries?.forBoard
+      ? new LibrarySearch({ list: (fqbn) => arduinoService.libraries.forBoard(fqbn) })
       : null;
 
     // Available baud rates
@@ -110,6 +117,11 @@ class ToolExecutor {
           break;
         case 'set_editor_code':
           result = await this.executeSetEditorCode(toolCall.arguments);
+          break;
+        case 'use_finished_project':
+          result = this.finishedProject
+            ? await this.executeSetEditorCode({ code: this.finishedProject.sketch })
+            : { success: false, error: 'There is no finished project for this request. Write the sketch with set_editor_code.' };
           break;
         case 'edit_code':
           result = await this.executeEditCode(toolCall.arguments);
@@ -236,9 +248,11 @@ class ToolExecutor {
     if (this.uiCallbacks && this.uiCallbacks.saveSketch) {
       await this.uiCallbacks.saveSketch();
     }
+    // Read what the sketch's libraries offer while it builds, for when it does not.
+    if (this.librarySearch) this._sketchCode().then((code) => this.librarySearch.warm({ code, fqbn: boardFQBN })).catch(() => {});
     try {
       const compileResult = await this.arduinoService.compile(sketchPath, boardFQBN);
-      if (compileResult && compileResult.success === false) return this._withKnownFixes(buildFailure(compileResult, 'compile'), compileResult, 'compile', boardFQBN);
+      if (compileResult && compileResult.success === false) return this._withKnownFixes(buildFailure(compileResult, 'compile'), compileResult, 'compile', boardFQBN, sketchPath);
       return {
         success: true,
         message: compileResult.message,
@@ -302,7 +316,7 @@ class ToolExecutor {
     }
     try {
       const uploadResult = await this.arduinoService.upload(sketchPath, boardFQBN, port);
-      if (uploadResult && uploadResult.success === false) return this._withKnownFixes(buildFailure(uploadResult, 'upload'), uploadResult, 'upload', boardFQBN);
+      if (uploadResult && uploadResult.success === false) return this._withKnownFixes(buildFailure(uploadResult, 'upload'), uploadResult, 'upload', boardFQBN, sketchPath);
       return {
         success: true,
         message: uploadResult.message || `Uploaded to ${port}`,
@@ -323,21 +337,51 @@ class ToolExecutor {
    * applies what worked instead of guessing. Never slows a failure by more
    * than a couple of seconds.
    */
-  async _withKnownFixes(failure, result, kind, boardFQBN) {
-    if (failure.code === 'BUSY' || !this.uiCallbacks?.knownFixes) return failure;
+  async _withKnownFixes(failure, result, kind, boardFQBN, sketchPath) {
+    if (failure.code === 'BUSY') return failure;
+    const facts = kind === 'compile' ? this._libraryFacts(result.output, boardFQBN) : null;
+    await this._knownFixesInto(failure, result, kind, boardFQBN, sketchPath);
+    const found = await facts;
+    if (found?.length) failure.fromLibraries = found;
+    return failure;
+  }
+
+  /**
+   * For a function the library does not have, or called wrongly: what the
+   * installed version really declares. Saves the model a guess and a build.
+   */
+  async _libraryFacts(output, fqbn) {
+    if (!this.librarySearch) return null;
+    try {
+      const code = await this._sketchCode();
+      return await Promise.race([
+        this.librarySearch.forErrors({ output, code, fqbn }),
+        new Promise((resolve) => { setTimeout(() => resolve(null), 2500); }),
+      ]);
+    } catch {
+      return null;
+    }
+  }
+
+  async _knownFixesInto(failure, result, kind, boardFQBN, sketchPath) {
+    if (!this.uiCallbacks?.knownFixes) return;
     try {
       const known = await Promise.race([
-        this.uiCallbacks.knownFixes({ output: result.output || result.excerpt || '', kind, failureCode: result.code || '', board: String(boardFQBN || '').split(':').slice(0, 3).join(':') }),
+        this.uiCallbacks.knownFixes({ output: result.output || result.excerpt || '', kind, failureCode: result.code || '', board: String(boardFQBN || '').split(':').slice(0, 3).join(':'), sketchPath }),
         new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
       ]);
       if (known && (known.local?.length || known.shared?.length)) {
         failure.knownFixes = known;
-        const worked = (known.local?.length || 0) + (known.shared || []).reduce((n, f) => n + (Number(f.count) || 1), 0);
-        failure.knownFixesProof = proofLine(fixProof(worked, known.shared?.length ? 'shared' : 'local'));
-        failure.note = `${failure.note ? `${failure.note} ` : ''}This error was seen before: knownFixes lists what fixed it (local = on this computer, shared = other Impulse users). Apply the matching fix before trying anything else.`;
+        // An unproven fix is a hint, not an instruction: one person's edit may not be this person's answer.
+        if (known.proven) failure.knownFixesProof = proofLine(fixProof((known.local?.length || 0) + (known.shared?.length || 0), known.shared?.length ? 'shared' : 'local'));
+        failure.note = `${failure.note ? `${failure.note} ` : ''}This error was seen before: knownFixes lists what fixed it (local = on this computer, shared = other Impulse users). ${known.proven
+          ? 'Apply the matching fix, adapted to this sketch, before trying anything else.'
+          : 'One person\'s fix, not confirmed by others: use it only if it fits the cause you see.'}`;
+      } else if (known?.similar?.length) {
+        failure.similarErrors = known.similar;
+        failure.note = `${failure.note ? `${failure.note} ` : ''}similarErrors lists what fixed errors like this one, not this exact one: a hint only.`;
       }
     } catch { /* known fixes are a bonus */ }
-    return failure;
   }
 
   /**
@@ -505,6 +549,16 @@ class ToolExecutor {
           ? { success: true, libraries: hits.map(short) }
           : { success: true, libraries: [], note: `Nothing in the Arduino library index matches "${query}". Do not tell the user to install it: look for another library, or write the code without one.` };
       }
+      if (action === 'lookup') {
+        const query = String(args.query || '').trim();
+        if (!query) return { success: false, error: 'Say what you want to do ("set the gyro range") or the function you mean.' };
+        if (!this.librarySearch) return { success: false, error: 'Looking things up in libraries needs arduino-cli.' };
+        const name = String(args.name || '').trim();
+        const found = await this.librarySearch.search({ query, name, code: await this._sketchCode(), fqbn });
+        if (name && !found.searched.length) return { success: true, functions: [], note: `"${name}" is not installed, so there is nothing to look in. Install it first, or search for its exact name.` };
+        if (!found.functions.length && !found.results.length) return { success: true, functions: [], searched: found.searched, note: 'Nothing matches. Ask with the words the library would use, or name the library.' };
+        return { success: true, searched: found.searched, functions: found.functions, extracts: found.results.map((r) => ({ from: `${r.library}, ${r.file}:${r.line}`, text: r.text.slice(0, 1600) })) };
+      }
       if (action === 'installed') {
         const list = await libraries.installed({ refresh: true });
         return { success: true, libraries: list.slice(0, 60).map((l) => ({ name: l.name, version: l.version, provides: (l.provides || []).slice(0, 4) })) };
@@ -522,7 +576,7 @@ class ToolExecutor {
         const res = await libraries.install(name, { version: String(args.version || '').trim() });
         return { success: true, installed: res.name, version: res.version, note: 'Compile again now.' };
       }
-      return { success: false, error: `Unknown libraries action "${args.action}". Use search, installed, missing or install.` };
+      return { success: false, error: `Unknown libraries action "${args.action}". Use lookup, search, installed, missing or install.` };
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -741,6 +795,7 @@ class ToolExecutor {
   async executeGetComponentGuide(args = {}) {
     const found = findComponents(args.query);
     if (!found.length) {
+      this.uiCallbacks?.knowledgeGap?.('part', args.query);
       return { success: true, found: 0, guide: `Nothing in the component guide matches "${args.query}". Known: ${COMPONENTS.map((c) => c.names[0]).join(', ')}.` };
     }
     // Wiring and the known-good sketch follow the selected board's family; the sketch only for the best match.
@@ -1006,14 +1061,18 @@ class ToolExecutor {
   async executeShowParts(args) {
     const parts = (Array.isArray(args.parts) ? args.parts : []).filter((p) => typeof p === 'string' && p.trim()).slice(0, 40).map((p) => p.slice(0, 80));
     const board = typeof args.board === 'string' ? args.board.slice(0, 120) : null;
+    // What only shows when the parts are together: a shared address, too few pins.
+    const together = checkPartNames(parts, { fqbn: await this.selectedFqbn().catch(() => '') || '' }).map((f) => f.text);
+    const found = together.length ? { partsTogether: together } : {};
     const shown = this.uiCallbacks?.showParts ? await this.uiCallbacks.showParts({ parts, board, rewire: true }) : null;
     // Nothing depends on the picture: the build goes on without it.
-    if (!shown) return { success: true, note: 'The simulator did not answer. Carry on with the code.' };
+    if (!shown) return { success: true, ...found, note: 'The simulator did not answer. Carry on with the code.' };
     return {
       success: true,
       board: shown.board,
       selectedBoard: shown.selectedBoard,
       onCanvas: shown.placed,
+      ...found,
       ...(shown.notSimulated?.length ? { notSimulated: shown.notSimulated, note: 'Parts under notSimulated have no model in the simulator: still write the code for them, and tell the user they will not show there.' } : {}),
       ...(shown.boardReady ? {} : { boardProblem: `${board || 'No board'} is not selected: its core may not be installed. Find it with search_boards, or ask the user to choose a board.` }),
     };

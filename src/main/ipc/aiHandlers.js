@@ -17,7 +17,7 @@ const defaultFail = { success: false, error: 'Invalid input' };
  * @param {{ aiAgent: import('../services/ai/agent'), cloudAccount: import('../services/cloud/account').CloudAccount, uiState: Record<string, unknown> }} ctx
  */
 function register(ipcMain, ctx) {
-  const { aiAgent, cloudAccount, uiState, projectFiles, ownKey } = ctx;
+  const { aiAgent, cloudAccount, uiState, projectFiles, ownKey, learning } = ctx;
 
   // Signing in, out or into another account: the model the server chose for
   // the old account no longer applies, and the lane needs the new token.
@@ -115,9 +115,15 @@ function register(ipcMain, ctx) {
         openFile: projectList.find((f) => f.open)?.file || null
       };
       const effectiveMode = parsed.data.mode === 'learn' ? 'learn' : 'agent';
+      // The first message of a new project: something finished before may do the same.
+      if (effectiveMode === 'agent') {
+        enrichedContext.finishedProject = await learning?.asked(parsed.data.query, { first: aiAgent.getHistory().length === 0 }).catch(() => null) ?? null;
+      }
       // Each step goes to the chat as it happens (the orb's label).
       const onStep = (step) => { if (!event.sender.isDestroyed()) event.sender.send('ai:step', step); };
       const result = await aiAgent.processQuery(parsed.data.query, enrichedContext, effectiveMode, { onStep, signal: turn.signal });
+      // Whatever still does not build when the agent is done is a problem it could not solve.
+      if (effectiveMode === 'agent') learning?.agentStopped(result?.warning === 'max_iterations_reached' ? 'out_of_steps' : 'gave_up');
       return { success: true, data: result };
     } catch (error) {
       if (error?.stopped) return { success: false, stopped: true, error: 'Stopped' };

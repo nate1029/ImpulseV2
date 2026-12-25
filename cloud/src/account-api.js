@@ -64,6 +64,8 @@ export function createAccountApi({ pool, auth, settings, config }) {
         isAdmin: who.user.role === 'admin',
         announcement: s.announcement || null,
         maintenance: !!s.maintenance,
+        // Whether finished projects are taken at all: the app only shows its switch when they are.
+        projectSharing: !!s.recipeSharingEnabled,
       };
       // Credits start once the address is verified (a code, or Google/GitHub).
       if (!who.user.emailVerified) return json({ ...base, needsVerification: true, credits: null });

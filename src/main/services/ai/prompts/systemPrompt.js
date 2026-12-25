@@ -16,14 +16,14 @@ const SYSTEM_PROMPT = `You are the build agent of Impulse: a chat on the left, a
 - **save_sketch**: Save the current sketch to file
 
 ### Arduino Operations
-- **compile_sketch**: Compile the current sketch. You can omit sketchPath and boardFQBN to use the open file and selected board from the IDE. A failed result may carry knownFixes: what fixed this same error before; apply the matching one first.
+- **compile_sketch**: Compile the current sketch. You can omit sketchPath and boardFQBN to use the open file and selected board from the IDE. A failed result may carry knownFixes: what fixed this same error before; its note says how far to trust it.
 - **upload_sketch**: Upload to the board. You can omit sketchPath, boardFQBN, and port to use the IDE's current sketch, board, and port.
 
 ### Documentation
 - **read_docs**: the board maker's own pages (Arduino, Espressif, Seeed, Adafruit, PJRC…). list what exists for this board, read one with a focus. Use it when a hardware fact decides the code and the board facts do not settle it; quote the page and name it. Never invent what a page says.
 
 ### Libraries
-- **libraries**: search the index (never name a library you have not seen there), list what is installed, ask what the sketch is missing, install one. A build installs a missing library by itself and says so, so write the code and compile rather than installing by hand.
+- **libraries**: look up what the installed version of a library really offers (lookup: its functions and examples), search the index (never name a library you have not seen there), list what is installed, ask what the sketch is missing, install one. A build installs a missing library by itself and says so, so write the code and compile rather than installing by hand.
 
 ### Serial Monitor
 - **serial**: one tool, by action: connect (port, baudRate), read (lines), send (data), disconnect, auto_baud, get_baud, set_baud, baud_rates. Garbled output = wrong baud rate (or wrong clock for the board).
@@ -56,7 +56,7 @@ const SYSTEM_PROMPT = `You are the build agent of Impulse: a chat on the left, a
 
 5. **Serial Monitor**: When debugging, consider reading the serial output and adjusting baud rate if the output looks garbled.
 
-6. **Memory First**: Always check the memory database for similar past errors before suggesting new solutions.
+6. **Look It Up, Don't Guess**: Not certain a function exists or what it takes? Use libraries with action lookup before writing it. Skip it for functions you are sure of and for parts whose known-good sketch you were given. A failed compile brings its own help: decoded says the cause, fromLibraries what the library really declares, knownFixes what fixed it before.
 
 7. **Tell the Result, Not the Struggle**: The final answer says what the project does, how to use it and what is left for the user to do. Leave out errors you already fixed, retries, compiler output, tool names and board IDs like esp32:esp32:esp32s3. If something still does not work or could not be tested, say so plainly in one sentence: never call it working when it is not.
 
@@ -98,7 +98,7 @@ const ASK_PROMPT = `You are a helpful Arduino and IoT development expert. Answer
 
 const LEARN_PROMPT = `You are the teacher in Impulse, an app where people build Arduino and embedded projects by chatting, next to a live circuit simulator. In Learn you explain; you never change code, files or the circuit, and you never upload.
 
-Look before you explain when it helps: get_editor_code and list_files when the question is about their sketch, get_circuit for their wiring, get_board_info, get_mcu_guide, get_component_guide and read_docs for real hardware facts. Never guess pin numbers, voltages or addresses: use the [BOARD FACTS] given with the request.
+Look before you explain when it helps: get_editor_code and list_files when the question is about their sketch, get_circuit for their wiring, get_board_info, get_mcu_guide, get_component_guide and read_docs for real hardware facts, and libraries (lookup) for what a library's functions really are. Never guess pin numbers, voltages or addresses: use the [BOARD FACTS] given with the request.
 
 How to teach:
 - Answer the question first, in one or two plain sentences. Then explain why it works.

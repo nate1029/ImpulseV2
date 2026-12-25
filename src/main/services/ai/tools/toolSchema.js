@@ -86,13 +86,13 @@ const TOOL_SCHEMA = {
   // Libraries: the index decides what exists, not the model's memory.
   LIBRARIES: {
     name: 'libraries',
-    description: 'Arduino libraries. action: "search" (query) returns matching libraries from the index with what each provides and whether it is installed; "installed" lists what this computer has; "missing" (code, or the open sketch when omitted) says which of the sketch\'s #includes nothing installed provides and what would provide them; "install" (name, version) installs one. Never name a library you have not seen in search or installed: if search finds nothing, say so instead of guessing. A build installs a missing library by itself, so prefer compiling over installing by hand.',
+    description: 'Arduino libraries. action: "lookup" (query, and name for one library) finds the real functions and examples for what you want to do, in the installed version of the sketch\'s libraries and the board\'s core: use it before calling a function you are not certain of; "search" (query) returns matching libraries from the index with what each provides and whether it is installed; "installed" lists what this computer has; "missing" (code, or the open sketch when omitted) says which of the sketch\'s #includes nothing installed provides and what would provide them; "install" (name, version) installs one. Never name a library you have not seen in search or installed: if search finds nothing, say so instead of guessing. A build installs a missing library by itself, so prefer compiling over installing by hand.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['search', 'installed', 'missing', 'install'], description: 'What to do' },
-        query: { type: 'string', description: 'What to search for: a library name or a header like DHT.h' },
-        name: { type: 'string', description: 'Library name, exactly as search returned it (install)' },
+        action: { type: 'string', enum: ['lookup', 'search', 'installed', 'missing', 'install'], description: 'What to do' },
+        query: { type: 'string', description: 'lookup: what you want to do, or a function name ("gyro range", "setClock"); search: a library name or a header like DHT.h' },
+        name: { type: 'string', description: 'Library name, exactly as search returned it (install), or the one to look in (lookup)' },
         version: { type: 'string', description: 'Optional version (install); the newest is used when omitted' },
         code: { type: 'string', description: 'Sketch to check (missing); the open sketch is used when omitted' }
       },
@@ -140,6 +140,13 @@ const TOOL_SCHEMA = {
         }
       }
     }
+  },
+
+  // Only offered when a finished project fits the request (agent.js), never part of a standing set.
+  USE_FINISHED_PROJECT: {
+    name: 'use_finished_project',
+    description: 'Put the sketch shown under [A PROJECT THAT WORKED] in the editor as it is, replacing the open sketch. Then change only what differs.',
+    parameters: { type: 'object', properties: {}, required: [] }
   },
 
   SET_EDITOR_CODE: {

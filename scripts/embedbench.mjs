@@ -8,6 +8,7 @@
 //   npm run bench -- --model gpt-5.4-mini               # both variants, every task
 //   npm run bench -- --model gpt-5.4-mini --variants impulse --tasks uno-,esp32-timer
 //   npm run bench -- --model gpt-5.4 --limit 10 --jobs 4 --write --label nightly
+//   npm run bench -- --model gpt-5.4-mini --variants agent --agent-from ../other-checkout --samples 3
 //
 // Needs arduino-cli with arduino:avr, esp32:esp32 and arduino:esp32 installed.
 // Pico tasks need IMPULSE_EXTRA_CORES_CONFIG (an arduino-cli config whose data
@@ -46,6 +47,11 @@ const value = (name, fallback = null) => {
 };
 const REFERENCE = flag('reference');
 const MODEL = value('model', REFERENCE ? null : 'gpt-5.4-mini');
+// `--variants agent --model reference`: the app's agent with a stand-in for the model. Free.
+const STAND_IN = MODEL === 'reference';
+// The checkout whose agent the `agent` variant runs.
+const AGENT_FROM = path.resolve(value('agent-from', root));
+const SAMPLES = Math.max(1, Number(value('samples', 1)) || 1);
 const VARIANTS = REFERENCE ? ['reference'] : value('variants', 'alone,impulse').split(',').map((v) => v.trim()).filter(Boolean);
 const ONLY = value('tasks') ? value('tasks').split(',').map((t) => t.trim()).filter(Boolean) : null;
 const LIMIT = Number(value('limit', 0)) || 0;
@@ -59,7 +65,8 @@ const LABEL = value('label', REFERENCE ? 'reference' : MODEL);
 const SCRATCH = path.resolve(value('scratch', path.join(os.tmpdir(), 'impulse-bench')));
 const cli = process.env.ARDUINO_CLI || 'arduino-cli';
 for (const v of VARIANTS) {
-  if (!['alone', 'impulse', 'impulse-fix', 'reference'].includes(v)) throw new Error(`Unknown variant "${v}": use alone, impulse, impulse-fix or --reference`);
+  if (!['alone', 'impulse', 'impulse-fix', 'agent', 'reference'].includes(v)) throw new Error(`Unknown variant "${v}": use alone, impulse, impulse-fix, agent or --reference`);
+  if (STAND_IN && v !== 'agent') throw new Error('--model reference is for --variants agent');
 }
 
 // The boards the simulator runs, as the tasks name them.
@@ -127,8 +134,8 @@ function diagramFor(task) {
   };
 }
 
-/** The [CIRCUIT] block the app would send, from the task's wiring. */
-function circuitText(task) {
+/** The circuit as the app hands it to the agent, from the task's wiring. */
+function circuitOf(task) {
   if (!task.circuit) return null;
   const board = BOARDS[task.board];
   const label = (id) => {
@@ -143,7 +150,7 @@ function circuitText(task) {
     else if (idb === board.id && ida !== board.id) lines.push(`Board pin ${pinb}: ${label(ida)} ${pina}`);
     else if (ida === board.id && idb === board.id) lines.push(`Board pin ${pina} is wired to board pin ${pinb}`);
   }
-  return circuitBlock({ hasCircuit: true, parts: task.circuit.parts.map((p) => label(p.id)), lines, checks: [], changedBy: 'user' });
+  return { hasCircuit: true, parts: task.circuit.parts.map((p) => label(p.id)), lines, checks: [], changedBy: 'user' };
 }
 
 // ---- prompts ----------------------------------------------------------------
@@ -166,8 +173,8 @@ async function impulseFacts(task) {
   if (named) blocks.push(named);
   const parts = componentFacts(task.ask, { fqbn: board.fqbn });
   if (parts) blocks.push(parts);
-  const circuit = circuitText(task);
-  if (circuit) blocks.push(circuit);
+  const circuit = circuitOf(task);
+  if (circuit) blocks.push(circuitBlock(circuit));
   return blocks.join('\n\n');
 }
 
@@ -186,10 +193,10 @@ function openaiKey() {
   }
   return '';
 }
-const KEY = REFERENCE ? '' : openaiKey();
-if (!REFERENCE && !KEY) throw new Error('No OpenAI key: set OPENAI_API_KEY or put it in cloud/.env.');
+const KEY = REFERENCE || STAND_IN ? '' : openaiKey();
+if (!REFERENCE && !STAND_IN && !KEY) throw new Error('No OpenAI key: set OPENAI_API_KEY or put it in cloud/.env.');
 const PRICE = MODEL ? MODELS[MODEL] : null;
-if (!REFERENCE && !PRICE) throw new Error(`Unknown model "${MODEL}". Known: ${Object.keys(MODELS).filter((m) => MODELS[m].vendor === 'openai').join(', ')}`);
+if (!REFERENCE && !STAND_IN && !PRICE) throw new Error(`Unknown model "${MODEL}". Known: ${Object.keys(MODELS).filter((m) => MODELS[m].vendor === 'openai').join(', ')}`);
 
 /** One POST over a fresh HTTPS connection: no shared pool to go stale after a network blip. */
 function postJson(url, body, { timeoutMs = 240000 } = {}) {
@@ -396,18 +403,60 @@ async function verifyLoop(task, dir, name, code, conversation, instructions) {
   return { code: current, steps, extra };
 }
 
+/** The app's own agent on a task, in a process of its own (bench-agent.cjs). */
+function agentAnswer(task, dir, name) {
+  const work = path.join(dir, 'agent');
+  const sketch = path.join(work, name, `${name}.ino`);
+  fs.mkdirSync(path.dirname(sketch), { recursive: true });
+  fs.writeFileSync(sketch, 'void setup() {\n}\n\nvoid loop() {\n}\n');
+  const out = path.join(work, 'result.json');
+  const file = path.join(work, 'job.json');
+  fs.writeFileSync(file, JSON.stringify({
+    app: AGENT_FROM, cli, cache: path.join(work, 'cache'), model: MODEL, message: userMessage(task), fqbn: BOARDS[task.board].fqbn, circuit: circuitOf(task), sketch, out,
+    reference: STAND_IN ? fs.readFileSync(path.join(root, 'bench/reference', `${task.id}.ino`), 'utf8') : null,
+  }));
+  const board = BOARDS[task.board];
+  const env = {
+    ...process.env,
+    OPENAI_API_KEY: KEY,
+    NODE_PATH: path.join(root, 'node_modules'), // for a checkout without its own
+    ARDUINO_DIRECTORIES_USER: path.join(SCRATCH, 'sketchbook'),
+    ARDUINO_DIRECTORIES_DOWNLOADS: path.join(SCRATCH, 'downloads'),
+    ...(board.extra ? { ARDUINO_DIRECTORIES_DATA: extraData } : {}),
+  };
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(root, 'scripts/bench-agent.cjs'), file], { env });
+    let err = '';
+    child.stderr.on('data', (d) => { err += d; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 15 * 60 * 1000);
+    child.on('close', () => {
+      clearTimeout(timer);
+      try { resolve(JSON.parse(fs.readFileSync(out, 'utf8'))); } catch { resolve({ error: err.trim().split('\n').slice(-2).join(' | ') || 'the agent stopped without an answer', usage: {}, tools: [] }); }
+    });
+  });
+}
+
 // ---- one task, one variant ----------------------------------------------------------
 const outRoot = path.join(SCRATCH, 'runs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${String(LABEL).replace(/[^\w.-]/g, '_')}`);
-async function runOne(task, variant) {
+async function runOne(task, variant, sample = 1) {
   const started = Date.now();
   const name = task.id.replace(/[^a-z0-9]/gi, '_');
-  const dir = path.join(outRoot, variant, name);
+  const dir = path.join(outRoot, SAMPLES > 1 ? `${variant}-${sample}` : variant, name);
   const result = { id: task.id, board: task.board, category: task.category, variant, ok: false, compiled: false, checks: { passed: 0, total: task.expect.length }, cost: 0, tokens: null, libraries: [], error: null };
   let code;
   if (variant === 'reference') {
     const file = path.join(root, 'bench/reference', `${task.id}.ino`);
     if (!fs.existsSync(file)) return { ...result, error: 'no reference sketch' };
     code = fs.readFileSync(file, 'utf8');
+  } else if (variant === 'agent') {
+    const answer = await agentAnswer(task, dir, name);
+    result.tokens = { input: answer.usage.input || 0, output: answer.usage.output || 0 };
+    result.rounds = answer.usage.rounds || 0;
+    result.steps = answer.tools;
+    // The agent's usage does not say what was cached, so this is the most it can have cost.
+    result.cost = costOf({ input_tokens: result.tokens.input, output_tokens: result.tokens.output });
+    if (answer.error) return { ...result, error: `agent: ${answer.error}`, seconds: (Date.now() - started) / 1000 };
+    code = answer.code;
   } else {
     const instructions = variant === 'alone' ? BASE : `${BASE}\n\n${IMPULSE_RULES}\n\n${await impulseFacts(task)}`;
     const answer = await callModel(instructions, userMessage(task));
@@ -453,13 +502,13 @@ async function runOne(task, variant) {
 // ---- run ------------------------------------------------------------------------------
 console.log(`EmbedBench: ${tasks.length} tasks × ${VARIANTS.join(', ')}${MODEL ? ` with ${MODEL} (reasoning ${EFFORT})` : ''}, ${JOBS} at a time, ${SIM_JOBS} simulations at a time`);
 if (skipped.length) console.log(`Skipped: ${skipped.join(', ')}`);
-const units = tasks.flatMap((t) => VARIANTS.map((v) => ({ t, v })));
+const units = tasks.flatMap((t) => VARIANTS.flatMap((v) => Array.from({ length: SAMPLES }, (_, i) => ({ t, v, sample: i + 1 }))));
 const results = [];
 let next = 0;
 async function worker() {
   while (next < units.length) {
-    const { t, v } = units[next++];
-    const r = await runOne(t, v).catch((error) => ({ id: t.id, board: t.board, variant: v, ok: false, compiled: false, checks: { passed: 0, total: t.expect.length }, cost: 0, error: `bench: ${error.message}` }));
+    const { t, v, sample } = units[next++];
+    const r = await runOne(t, v, sample).catch((error) => ({ id: t.id, board: t.board, variant: v, ok: false, compiled: false, checks: { passed: 0, total: t.expect.length }, cost: 0, error: `bench: ${error.message}` }));
     results.push(r);
     console.log(`${r.ok ? 'pass' : 'FAIL'}  ${v.padEnd(9)} ${t.id}${r.ok ? '' : `  ${r.error || ''}`}`);
   }

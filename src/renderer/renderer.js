@@ -1378,7 +1378,7 @@ function revertLocalSnapshot(id) {
 // model context limits). Can be tweaked without touching other logic.
 const AI_COMPACT_THRESHOLD = 70000;
 
-const CODE_EDIT_TOOLS = new Set(['set_editor_code', 'edit_code', 'replace_in_code']);
+const CODE_EDIT_TOOLS = new Set(['set_editor_code', 'edit_code', 'replace_in_code', 'use_finished_project']);
 const COPIED_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 /** Put text on the clipboard; the button shows a tick for a moment. */

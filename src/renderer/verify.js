@@ -120,6 +120,14 @@ export function simulatorFixPrompt(result, { wiring = '', hasCircuit = false } =
 }
 
 
+/** What a failed check found, one line each: the checks that did not pass, or why it never ran. */
+export function checkProblems(result) {
+  if (result.ok) return [];
+  if (result.stage === 'compile') return ['does not build for the simulated board'];
+  if (result.stage === 'run') return [`the run stopped: ${result.error}`];
+  return (result.results || []).filter((r) => !r.pass).map((r) => r.raw);
+}
+
 /** One-line verdict for the chat card. */
 export function verdictText(result) {
   if (result.stage === 'compile') return `Does not compile for the simulated ${result.board || 'board'}`;

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The AI looks things up in your installed libraries.** Before it uses a function it is not sure of, it searches the libraries for the parts in your project, in the versions on your computer. When a build fails on a name a library does not have, the error comes with the names it does have.
+- **Parts that do not go together are noticed first.** Two parts on one I2C address, more pins or serial ports than the board has, or motors on the board's own supply: the AI is told before it writes the sketch.
+- **It can start from what worked.** Ask for something you built before, and the AI can begin from the sketch that passed its checks. Kept on your computer; sharing finished projects is a separate switch and is off.
+- **Problems that were not solved are recorded**, without your code, so that we can see where Impulse falls short.
+
+### Changed
+
+- **Learning from fixes is stricter.** A change counts as a fix only when it touched what the error was about, and a fix that keeps failing for others is no longer offered. One nobody has confirmed is offered as a hint.
+
 ## [2.0.0-beta.3] - 2026-12-25
 
 The first version of Impulse for everyone. Say what you want to build; Impulse writes the Arduino code, draws the circuit, tries it in the simulator and uploads it to your board.

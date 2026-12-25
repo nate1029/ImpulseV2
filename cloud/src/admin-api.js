@@ -7,7 +7,7 @@ import { MODELS } from './pricing.js';
 import { MC, adjust, describe, getAccount, setPlan } from './credits.js';
 import { PLAN_IDS, validateSettings } from './settings.js';
 import { publicUser } from './account-api.js';
-import { topSignatures } from './learning.js';
+import { topSignatures, topUnsolved } from './learning.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 const fail = (status, message) => json({ error: message }, status);
@@ -47,6 +47,12 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
   async function findUser(id) {
     const { rows } = await pool.query(`select * from "user" where id = $1`, [id]);
     return rows[0] || null;
+  }
+
+  /** Finished projects waiting for a decision, oldest first. */
+  async function waitingRecipes() {
+    const { rows } = await pool.query(`select id, task, board, core_version, sketch, libraries, proof, created_at from recipe_record where not approved order by id limit 50`);
+    return rows.map((r) => ({ id: Number(r.id), task: r.task, board: r.board, coreVersion: r.core_version, sketch: r.sketch, libraries: r.libraries, proof: r.proof, at: new Date(r.created_at).toISOString() }));
   }
 
   return {
@@ -353,7 +359,22 @@ export function createAdminApi({ pool, auth, settings, budget, config }) {
          from fix_record where created_at > now() - ($1 || ' days')::interval`, [String(days)],
       );
       const s = await settings.get();
-      return json({ days, total: totals.total, users: totals.users, byAgent: totals.by_agent, enabled: !!s.learningEnabled, signatures });
+      return json({ days, total: totals.total, users: totals.users, byAgent: totals.by_agent, enabled: !!s.learningEnabled, signatures,
+        unsolved: await topUnsolved(pool, { days, limit: 100 }), recipesEnabled: !!s.recipeSharingEnabled, recipes: await waitingRecipes() });
+    },
+
+    /** Decide on a finished project someone shared: { action: 'approve' | 'delete' }. Until then nobody else sees it. */
+    async recipe(request, id) {
+      const who = await adminFrom(request, { write: true });
+      if (who.error) return who.error;
+      const b = await body(request);
+      if (!/^\d{1,15}$/.test(String(id)) || !['approve', 'delete'].includes(b?.action)) return fail(400, 'Approve or delete a project.');
+      const { rows } = await pool.query(b.action === 'approve'
+        ? 'update recipe_record set approved = true where id = $1 returning user_id, task'
+        : 'delete from recipe_record where id = $1 returning user_id, task', [id]);
+      if (!rows[0]) return fail(404, 'That project is gone.');
+      await audit(who.admin.id, `recipe.${b.action}`, rows[0].user_id, { recipe: Number(id), task: rows[0].task.slice(0, 120) });
+      return json({ ok: true });
     },
 
     async audit(request) {

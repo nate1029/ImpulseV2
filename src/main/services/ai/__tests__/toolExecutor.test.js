@@ -229,3 +229,57 @@ describe('fixes the error decoder can make by itself', () => {
     expect(await new ToolExecutor({}, {}, {}, null).applyKnownRewrite({ success: false })).toBeNull();
   });
 });
+
+describe('help that comes with a result', () => {
+  const failing = { success: false, code: 'CODE_ERROR', title: 'Compilation failed', output: "/x/a.ino:4:3: error: 'class Gyro' has no member named 'setRange'" };
+  const callbacks = (more = {}) => ({ getCurrentSketchPath: async () => '/p/a.ino', getSelectedBoard: async () => 'esp32:esp32:esp32', getSketchCode: async () => '#include <Gyro.h>', saveSketch: async () => {}, ...more });
+  const make = (more) => {
+    const executor = new ToolExecutor({ compile: async () => failing }, {}, {}, null);
+    executor.setUICallbacks(callbacks(more));
+    return executor;
+  };
+
+  it('a failed build says what the library really has, even when the fix lookup fails', async () => {
+    const executor = make({ knownFixes: async () => { throw new Error('offline'); } });
+    executor.librarySearch = { warm: async () => {}, forErrors: async ({ output, code }) => [`${code} ${output.includes('setRange')}`] };
+    expect(await executor.execute({ name: 'compile_sketch', arguments: {} })).toMatchObject({ success: false, fromLibraries: ['#include <Gyro.h> true'] });
+  });
+
+  it('an unproven fix is a hint; a similar error\'s fix is named as that', async () => {
+    const note = async (known) => (await make({ knownFixes: async () => known }).execute({ name: 'compile_sketch', arguments: {} })).note;
+    expect(await note({ proven: true, local: [{ diff: 'd' }] })).toMatch(/before trying anything else/);
+    expect(await note({ proven: false, local: [], shared: [{ diff: 'd' }] })).toMatch(/not confirmed by others/);
+    expect(await note({ proven: false, local: [], shared: [], similar: [{ error: 'e', diff: 'd' }] })).toMatch(/not this exact one/);
+  });
+
+  it('looks a function up in the installed libraries, and says when one is not installed', async () => {
+    const executor = make();
+    executor.arduinoService.libraries = {};
+    executor.librarySearch = { search: async ({ name }) => (name === 'Nope' ? { searched: [], functions: [], results: [] } : { searched: ['Gyro 1.0'], functions: ['Gyro: void setAccelerometerRange(range_t);'], results: [{ library: 'Gyro 1.0', file: 'Gyro.h', line: 1, text: 'x'.repeat(5000) }] }) };
+    const look = (args) => executor.execute({ name: 'libraries', arguments: { action: 'lookup', ...args } });
+    const found = await look({ query: 'range' });
+    expect(found.functions[0]).toMatch(/setAccelerometerRange/);
+    expect(found.extracts[0]).toMatchObject({ from: 'Gyro 1.0, Gyro.h:1' });
+    expect(found.extracts[0].text.length).toBe(1600);
+    expect((await look({ query: 'range', name: 'Nope' })).note).toMatch(/not installed/);
+    expect((await look({})).success).toBe(false);
+  });
+
+  it('parts nobody knows, and parts that clash, are noticed', async () => {
+    const knowledgeGap = jest.fn();
+    const executor = make({ knowledgeGap });
+    await executor.execute({ name: 'get_component_guide', arguments: { query: 'AS7341 spectral sensor' } });
+    expect(knowledgeGap).toHaveBeenCalledWith('part', 'AS7341 spectral sensor');
+    expect((await executor.execute({ name: 'show_parts', arguments: { parts: ['MPU6050', 'MPU6050'] } })).partsTogether[0]).toMatch(/0x69/);
+    expect((await executor.execute({ name: 'show_parts', arguments: { parts: ['red LED'] } })).partsTogether).toBeUndefined();
+  });
+
+  it('puts a finished project in the editor only when one was offered', async () => {
+    const setEditorCode = jest.fn();
+    const executor = make({ setEditorCode });
+    expect((await executor.execute({ name: 'use_finished_project', arguments: {} })).success).toBe(false);
+    executor.finishedProject = { sketch: 'void setup(){}' };
+    expect((await executor.execute({ name: 'use_finished_project', arguments: {} })).success).toBe(true);
+    expect(setEditorCode).toHaveBeenCalledWith('void setup(){}');
+  });
+});

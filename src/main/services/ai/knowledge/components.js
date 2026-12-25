@@ -168,7 +168,7 @@ const COMPONENTS = [
     notes: ['The button (SW) needs INPUT_PULLUP. Centre reads about half scale; add a dead zone.'],
   },
   {
-    id: 'keypad', names: ['keypad 4x4', 'keypad 4x3', 'membrane keypad', 'matrix keypad'], interface: 'rows and columns (7–8 GPIO)', voltage: 'any',
+    id: 'keypad', names: ['keypad 4x4', 'keypad 4x3', 'membrane keypad', 'matrix keypad', 'keypad'], interface: 'rows and columns (7–8 GPIO)', voltage: 'any',
     library: 'Keypad (Mark Stanley, Alexander Brevig)', notes: ['Row/column order on the ribbon varies: if keys are swapped, swap the pin arrays.'],
   },
   {
@@ -266,7 +266,7 @@ const COMPONENTS = [
     notes: ['Divide the Arduino TX (5 V) down to the module\'s RX. HC-06 defaults to 9600 baud; HC-05 AT mode is 38400 (hold the KEY/EN button at power-up). Classic Bluetooth: iPhones can\'t use it (BLE only).'],
   },
   {
-    id: 'gps', names: ['NEO-6M', 'NEO-M8N', 'GPS module', 'GY-NEO6MV2'], interface: 'UART (NMEA)', voltage: '3.3–5 V modules, 3.3 V logic',
+    id: 'gps', names: ['NEO-6M', 'NEO-M8N', 'GPS module', 'GY-NEO6MV2', 'GPS'], interface: 'UART (NMEA)', voltage: '3.3–5 V modules, 3.3 V logic',
     library: 'TinyGPSPlus',
     notes: ['9600 baud by default. A cold start outdoors takes a minute or more; indoors it may never fix. Feed every byte to gps.encode() in loop.'],
   },
@@ -608,7 +608,7 @@ const GENERIC_PARTS = new Set(['led', 'button', 'potentiometer']);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * The components a message names, as whole words ("the DHT22 on an OLED"),
+ * The components a message names, as whole words ("the DHT22 on an OLED", "two servos"),
  * longest name first, at most `max`. Short generic names (LED, pot) only count
  * when nothing more specific was named.
  */
@@ -620,7 +620,7 @@ function componentsNamedIn(message, { max = 2 } = {}) {
     let best = null;
     for (const name of c.names) {
       if (name.length < 3) continue;
-      const re = new RegExp(`(^|[^A-Za-z0-9])${escapeRe(name).replace(/[\s-]+/g, '[\\s-]*')}(?=$|[^A-Za-z0-9])`, 'i');
+      const re = new RegExp(`(^|[^A-Za-z0-9])${escapeRe(name).replace(/[\s-]+/g, '[\\s-]*')}(?:e?s)?(?=$|[^A-Za-z0-9])`, 'i');
       if (re.test(text) && (!best || name.length > best.length)) best = name;
     }
     if (best) hits.push({ component: c, name: best });

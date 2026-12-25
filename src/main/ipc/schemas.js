@@ -49,6 +49,7 @@ const schemas = {
     includeDetails: z.boolean().optional().default(true),
     crashId: z.string().max(120).regex(/^[\w-]+$/).optional().nullable()
   }),
+  learningChecked: z.object({ ok: z.boolean(), problems: z.array(z.string().max(2000)).max(20).optional().default([]), checks: z.number().int().min(0).max(1000).optional().default(0) }),
   partRequest: z.object({ query: z.string().trim().min(1).max(120) }),
   // Arduino sketch folder names: a letter or digit, then letters, digits and _ (max 63).
   projectCreate: z.object({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_]{0,50}$/, 'Project names are letters, digits and underscores') }),

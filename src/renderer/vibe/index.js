@@ -10,7 +10,7 @@ import { CharField } from './char-field.js';
 import { createChats, projectNameFrom } from './chats.js';
 import { createAccount } from './account.js';
 import { openLibraries } from './libraries.js';
-import { simulatorFixPrompt } from '../verify.js';
+import { simulatorFixPrompt, checkProblems } from '../verify.js';
 import { refillWhen } from './credits-text.js';
 import { createBench } from './bench.js';
 import { closePopover, menu, popover } from './menu.js';
@@ -408,7 +408,7 @@ function shake() {
 
 
 /** Steps that write the sketch: the parts are placed, and what follows shows in the chat. */
-const CODE_STEPS = new Set(['set_editor_code', 'edit_code', 'replace_in_code']);
+const CODE_STEPS = new Set(['set_editor_code', 'edit_code', 'replace_in_code', 'use_finished_project']);
 
 /** What the simulator's findings tell the agent, with the circuit as it is wired. */
 async function repairPrompt(check) {
@@ -581,6 +581,8 @@ async function send(textArg, { mode: modeArg, show, repair = null } = {}) {
         checking.say('Checking it in the simulator');
         bench.simStatus('Checking it in the simulator…');
         check = await impulse.ai.verify();
+        // A check that never passes shows where Impulse is weak.
+        if (check && !halted) api.learning?.checked?.({ ok: check.ok, problems: checkProblems(check), checks: check.results?.length || 0 })?.catch?.(() => {});
       }
     } finally {
       checking.finish();

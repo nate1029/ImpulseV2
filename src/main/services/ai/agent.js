@@ -1,10 +1,12 @@
 const { getSystemPrompt } = require('./prompts/systemPrompt');
 const { circuitBlock } = require('./knowledge/circuitFacts');
 const { componentFacts } = require('./knowledge/components');
+const { projectBlock } = require('./learning/projects');
+const { togetherBlock } = require('./knowledge/partsTogether');
 const { namedBoardFacts } = require('./knowledge/boardRecords');
 const ToolExecutor = require('./tools/toolExecutor');
 const SimpleMemory = require('./memory/simpleMemory');
-const { getCoreTools, getLearnTools, getPackTools } = require('./tools/toolSchema');
+const { getCoreTools, getLearnTools, getPackTools, getTool } = require('./tools/toolSchema');
 const ImpulseProvider = require('./providers/impulseProvider');
 const ImpulseOpenAIProvider = require('./providers/impulseOpenAIProvider');
 const cloudModels = require('./providers/cloudModels');
@@ -16,15 +18,25 @@ const cloudModels = require('./providers/cloudModels');
  * Main orchestrator for AI-powered Arduino development assistance
  */
 /** Tools that change the sketch: after one of them the sketch must compile before the turn ends. */
-const CODE_EDIT_TOOLS = new Set(['set_editor_code', 'edit_code', 'replace_in_code']);
+const CODE_EDIT_TOOLS = new Set(['set_editor_code', 'edit_code', 'replace_in_code', 'use_finished_project']);
 
 /** What a failed verify compile tells the model: the error, the first diagnostic, known fixes. */
 function verifySummary(check) {
   const lines = [check.error || 'Compilation failed'];
   if (check.excerpt) lines.push(check.excerpt);
   for (const d of (check.diagnostics || []).slice(0, 5)) lines.push(`${String(d.file || '').split(/[\\/]/).pop()}:${d.line}: ${d.level}: ${d.message}`);
-  if (check.knownFixes?.local?.length || check.knownFixes?.shared?.length) lines.push(`knownFixes: ${JSON.stringify(check.knownFixes).slice(0, 1500)}`);
+  for (const d of check.decoded || []) lines.push(`Cause${d.line ? ` (line ${d.line})` : ''}: ${d.cause} Fix: ${d.fix}`);
+  for (const f of check.fromLibraries || []) lines.push(f);
+  const known = [...(check.knownFixes?.local || []), ...(check.knownFixes?.shared || [])].slice(0, 2);
+  for (const f of known) lines.push(`${check.knownFixes.proven ? 'What fixed this error before' : 'One person\'s fix for this error, not confirmed (use it only if it fits)'}:\n${f.diff}`);
+  for (const f of (check.similarErrors || []).slice(0, 1)) lines.push(`What fixed a similar error, not this one (${f.error}):\n${f.diff}`);
   return lines.join('\n');
+}
+
+/** A tool's answer as the model reads it: its fields once, not again inside `result`. */
+function forModel(envelope) {
+  const { result, ...rest } = envelope || {};
+  return result && typeof result === 'object' && !Array.isArray(result) ? rest : envelope;
 }
 
 function safeJson(text) {
@@ -332,10 +344,16 @@ class AIAgent {
     this.lastCircuitHash = circuitHash;
     // Parts the message names come with their wiring and a compiled sketch, so
     // the first answer is right without a tool round trip.
-    const partFacts = mode === 'ask' ? null : componentFacts(userQuery, { fqbn: context.selectedBoard || '' });
+    const partFacts = mode === 'ask' ? null : componentFacts(userQuery, { fqbn: context.selectedBoard || '', max: 5 });
+    // And whether they work together: addresses, pins, serial ports, power.
+    const together = mode === 'ask' ? null : togetherBlock(userQuery, { fqbn: context.selectedBoard || '' });
     // A board the message names that is not the selected one ("my SuperMini" with the generic C3 selected).
     const namedBoard = namedBoardFacts(userQuery, { fqbn: context.selectedBoard || '' });
-    const standing = [boardFacts, namedBoard, circuitFacts, partFacts].filter(Boolean).join('\n\n');
+    // The same thing built before, when there is one (ipc/aiHandlers.js looks for it).
+    const finished = mode === 'agent' ? context.finishedProject || null : null;
+    if (this.toolExecutor) this.toolExecutor.finishedProject = finished;
+    if (finished) toolsForMode.push(getTool('use_finished_project'));
+    const standing = [boardFacts, namedBoard, circuitFacts, partFacts, together, finished ? projectBlock(finished, context.selectedBoard || '') : null].filter(Boolean).join('\n\n');
     const messages = [
       {
         role: 'system',
@@ -403,7 +421,7 @@ class AIAgent {
           }
           if (check && check.success === false && check.code !== 'BUSY') {
             messages.push({ role: 'assistant', content: response.content || '' });
-            messages.push({ role: 'user', content: `[VERIFY] The sketch you edited does not compile:\n${verifySummary(check)}\nFix it (knownFixes, if present, says what fixed this before), then give your final answer for the whole request, without mentioning this error.` });
+            messages.push({ role: 'user', content: `[VERIFY] The sketch you edited does not compile:\n${verifySummary(check)}\nFix it, then give your final answer for the whole request, without mentioning this error.` });
             // The cheaper model did not get it right: the retry gets a stronger one.
             await climb();
             iteration++;
@@ -517,7 +535,7 @@ class AIAgent {
           tool_call_id: toolCall.id,
           name: toolCall.name,
           is_error: !!(result && typeof result === 'object' && result.success === false),
-          content: typeof result === 'string' ? result : JSON.stringify(result)
+          content: typeof result === 'string' ? result : JSON.stringify(forModel(result))
         });
       }
 

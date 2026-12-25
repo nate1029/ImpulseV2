@@ -426,6 +426,11 @@ async function settings(main) {
 
   const maintenance = h('input', { type: 'checkbox', checked: s.maintenance });
   maintenance.addEventListener('change', () => { s.maintenance = maintenance.checked; dirty(); });
+  const toggle = (key) => {
+    const box = h('input', { type: 'checkbox', checked: s[key] });
+    box.addEventListener('change', () => { s[key] = box.checked; dirty(); });
+    return box;
+  };
   const announcement = h('textarea', { class: 'input', rows: '2', maxlength: '280', style: 'height:auto;padding:8px 12px;resize:vertical' });
   announcement.value = s.announcement;
   announcement.addEventListener('input', () => { s.announcement = announcement.value; dirty(); });
@@ -470,6 +475,8 @@ async function settings(main) {
           numberField('Longest answer (output tokens)', 'maxOutputTokens', { min: '1024', max: '128000' }))),
       h('section', { class: 'panel' }, h('h2', { text: 'In the app' }),
         h('label', { class: 'switch' }, maintenance, 'Maintenance mode: pause AI for everyone'),
+        h('label', { class: 'switch' }, toggle('learningEnabled'), 'Learning: take in fixes and unsolved problems'),
+        h('label', { class: 'switch' }, toggle('recipeSharingEnabled'), 'Finished projects: let people share them (each one waits for your approval)'),
         h('label', { class: 'field' }, h('span', { text: 'Announcement (shown under the chat box, up to 280 characters)' }), announcement)),
       h('section', { class: 'panel' }, h('h2', { text: 'This server' }),
         h('ul', { class: 'status-list' },
@@ -522,6 +529,30 @@ async function learning(main, query) {
       h('td', { class: 'muted nowrap', text: ago(s.lastAt) }));
     return [row, details];
   }).flat();
+  const unsolved = data.unsolved.map((u) => {
+    const details = h('tr', { class: 'details', hidden: true }, h('td', { colspan: '6' },
+      h('p', { class: 'muted', style: 'margin:0;font-size:12.5px', text: u.excerpt }),
+      u.libraries.length ? h('p', { class: 'muted', style: 'margin:6px 0 0;font-size:12.5px', text: `Libraries: ${u.libraries.join(', ')}` }) : null));
+    return [h('tr', { class: 'clickable', onclick: () => { details.hidden = !details.hidden; } },
+      h('td', {}, h('span', { class: 'tag', text: UNSOLVED[u.kind] || u.kind }), ' ', h('span', { text: u.kind === 'knowledge' ? u.excerpt : u.signature.replace(/^[a-z]+:[A-Z_]*:?/, '') })),
+      h('td', { class: 'nowrap', text: `${u.times}` }), h('td', { class: 'nowrap', text: `${u.users}` }),
+      h('td', { class: 'nowrap', text: u.solved ? `${u.solved} did` : 'Nobody yet' }),
+      h('td', { class: 'muted', text: [u.board, u.coreVersion].filter(Boolean).join(' · ') }),
+      h('td', { class: 'muted nowrap', text: ago(u.lastAt) })), details];
+  }).flat();
+  const decide = (r, action, panel) => async () => {
+    await post(`/recipes/${r.id}`, { action });
+    panel.remove();
+  };
+  const projects = data.recipes.map((r) => {
+    const panel = h('div', { class: 'action' });
+    panel.append(
+      h('p', { style: 'margin:0 0 4px', text: r.task }),
+      h('p', { class: 'muted', style: 'margin:0 0 8px;font-size:12.5px', text: [r.board, r.coreVersion, r.proof, ago(r.at)].filter(Boolean).join(' · ') }),
+      h('pre', { class: 'code', text: r.sketch }),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', text: 'Delete', onclick: decide(r, 'delete', panel) }), h('button', { class: 'btn primary', type: 'button', text: 'Approve for everyone', onclick: decide(r, 'approve', panel) })));
+    return panel;
+  });
   main.replaceChildren(
     pageHead('Learning from fixes', `What people struggled with and what fixed it, last ${days} days. ${data.enabled ? 'Intake is on.' : 'Intake is off (Settings).'}`,
       seg([[7, '7 days'], [30, '30 days'], [90, '90 days']], days, (d) => { location.hash = `#/learning?days=${d}`; }, 'Date range')),
@@ -531,8 +562,17 @@ async function learning(main, query) {
       h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Fixed by the agent' }), h('span', { class: 'value', text: data.total ? `${Math.round((data.byAgent / data.total) * 100)}%` : '—' }), h('span', { class: 'hint', text: 'the rest by hand' }))),
     h('section', { class: 'panel' }, rows.length
       ? h('table', {}, h('thead', {}, h('tr', {}, ['Error', 'Fixes', 'People', 'By agent', 'Board · core', 'Last'].map((c) => h('th', { text: c })))), h('tbody', {}, rows))
-      : h('p', { class: 'empty', text: 'No fixes shared yet. They arrive when a failed build is followed by a success in an app with sharing on.' })));
+      : h('p', { class: 'empty', text: 'No fixes shared yet. They arrive when a failed build is followed by a success in an app with sharing on.' })),
+    h('section', { class: 'panel' }, h('h2', { text: 'Not solved' }), unsolved.length
+      ? h('table', {}, h('thead', {}, h('tr', {}, ['Problem', 'Times', 'People', 'Solved by', 'Board · core', 'Last'].map((c) => h('th', { text: c })))), h('tbody', {}, unsolved))
+      : h('p', { class: 'empty', text: 'Nothing unsolved in this period.' })),
+    data.recipesEnabled || projects.length ? h('section', { class: 'panel' }, h('h2', { text: 'Finished projects to approve' }), projects.length
+      ? h('div', {}, projects)
+      : h('p', { class: 'empty', text: 'None waiting. A project is only offered to other people once it is approved here.' })) : '');
 }
+
+/** What kind of problem it was, in the console's words. */
+const UNSOLVED = { compile: 'build', upload: 'upload', simulate: 'simulator', knowledge: 'missing part' };
 
 /* ─────────────── Router ─────────────── */
 

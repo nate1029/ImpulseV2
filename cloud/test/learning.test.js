@@ -160,14 +160,56 @@ describe('learning from fixes', () => {
     assert.equal(on.status, 200);
     assert.equal((await on.json()).stored, true);
 
-    // Exact task+board lookup (no embedder needed) returns the sketch.
-    const got = await (await t.request(`/v1/learn/recipes?task=${encodeURIComponent(recipe.task)}&board=${encodeURIComponent(recipe.board)}`, { headers: t.bearer(e.token) })).json();
+    // Exact task+board lookup (no embedder needed) returns the sketch, once an admin approved it.
+    const look = async () => (await t.request(`/v1/learn/recipes?task=${encodeURIComponent(recipe.task)}&board=${encodeURIComponent(recipe.board)}`, { headers: t.bearer(e.token) })).json();
+    assert.equal((await look()).recipes.length, 0);
+    const waiting = (await (await t.request('/admin/api/learning', { headers: t.bearer(owner.token) })).json()).recipes;
+    assert.equal(waiting.length, 1);
+    const decide = (who, headers = { 'x-impulse-admin': '1' }) => t.json(`/admin/api/recipes/${waiting[0].id}`, { action: 'approve' }, { headers: { ...t.bearer(who.token), ...headers } });
+    assert.equal((await decide(e)).status, 403);
+    assert.equal((await decide(owner, {})).status, 403);
+    assert.equal((await decide(owner)).status, 200);
+    const got = await look();
     assert.equal(got.recipes.length, 1);
     assert.match(got.recipes[0].sketch, /DHT\.h/);
     assert.equal(got.recipes[0].proof, 'compiled');
 
     await t.pool.query(`delete from app_setting where key = 'recipeSharingEnabled'`);
     t.settings.invalidate();
+  });
+
+  test('an unsolved problem is stored without code, and shows where Impulse is weak', async () => {
+    const f = await t.signUp('learner-f@impulse.test');
+    const u = { hash: 'd1d1d1d1d1d1d1d1', signature: "compile:CODE_ERROR:<file>:<line>: error: 'foo' was not declared", kind: 'compile', ended: 'gave_up', attempts: 3, board: FIX.board, libraries: ['WiFi'], sketch: 'void setup(){}', prompt: 'my secret' };
+    assert.equal((await t.json('/v1/learn/unsolved', u)).status, 401);
+    assert.equal((await t.json('/v1/learn/unsolved', { ...u, ended: 'bored' }, { headers: t.bearer(f.token) })).status, 400);
+    for (const who of [f, a]) assert.equal((await (await t.json('/v1/learn/unsolved', u, { headers: t.bearer(who.token) })).json()).stored, true);
+    const { rows } = await t.pool.query('select * from unsolved_record');
+    assert.doesNotMatch(JSON.stringify(rows), /secret|void setup/);
+    const { unsolved } = await (await t.request('/admin/api/learning', { headers: t.bearer(owner.token) })).json();
+    assert.deepEqual([unsolved[0].users, unsolved[0].agentFailed, unsolved[0].solved, unsolved[0].libraries], [2, 2, 0, ['WiFi']]);
+  });
+
+  test('a fix whose error is not about the sketch is counted but never offered', async () => {
+    const g = await t.signUp('learner-g@impulse.test');
+    const bad = { ...FIX, hash: 'e1e1e1e1e1e1e1e1', signature: 'compile:COMPILE_FAILED:error during build: exit status <n>' };
+    await t.json('/v1/learn/fixes', bad, { headers: t.bearer(g.token) });
+    await refreshPlaybooks(t.pool);
+    const known = await (await t.json('/v1/learn/known', { hash: bad.hash }, { headers: t.bearer(g.token) })).json();
+    assert.deepEqual([known.fixes, known.known], [1, []]);
+  });
+
+  test('a known fix that keeps failing is dropped, by the hash the app was given', async () => {
+    const g = await t.signUp('learner-h@impulse.test');
+    const long = { ...FIX, hash: 'f1f1f1f1f1f1f1f1', diff: `@@ -1 +1 @@\n-old\n+new\n${'+ // more\n'.repeat(300)}` };
+    await t.json('/v1/learn/fixes', long, { headers: t.bearer(g.token) });
+    const ask = async () => (await (await t.json('/v1/learn/known', { hash: long.hash }, { headers: t.bearer(g.token) })).json()).known;
+    const [offered] = await ask();
+    assert.match(offered.diffHash, /^[a-f0-9]{32}$/);
+    await t.json('/v1/learn/outcome', { hash: long.hash, diffHash: offered.diffHash, worked: false }, { headers: t.bearer(g.token) });
+    assert.deepEqual(await ask(), []);
+    await refreshPlaybooks(t.pool);
+    assert.deepEqual(await ask(), []);
   });
 
   test('refreshManifest writes a served row that the manifest endpoint uses', async () => {

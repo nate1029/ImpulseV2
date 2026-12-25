@@ -59,6 +59,9 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   // Learning from fixes: the apps share (error, fix) records and ask for known fixes.
   app.post('/v1/learn/fixes', (c) => learning.share(c.req.raw));
   app.get('/v1/learn/fixes', (c) => learning.known(c.req.raw));
+  app.post('/v1/learn/recipes/find', (c) => learning.recipes(c.req.raw));
+  app.post('/v1/learn/known', (c) => learning.known(c.req.raw));
+  app.post('/v1/learn/unsolved', (c) => learning.unsolved(c.req.raw));
   app.post('/v1/learn/outcome', (c) => learning.outcome(c.req.raw));
   app.post('/v1/learn/recipes', (c) => learning.shareRecipe(c.req.raw));
   app.get('/v1/learn/recipes', (c) => learning.recipes(c.req.raw));
@@ -80,6 +83,7 @@ export function createApp({ config, pool, background, log = (m) => console.log(m
   app.post('/admin/api/requests/:id', (c) => admin.decide(c.req.raw, c.req.param('id')));
   app.get('/admin/api/audit', (c) => admin.audit(c.req.raw));
   app.get('/admin/api/learning', (c) => admin.learning(c.req.raw));
+  app.post('/admin/api/recipes/:id', (c) => admin.recipe(c.req.raw, c.req.param('id')));
 
   if (staticFiles) app.use('*', staticFiles);
 

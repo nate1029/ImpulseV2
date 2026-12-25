@@ -1,4 +1,4 @@
-const { FixCapture, signatureOf, redact, librariesOf, diffText } = require('../fixCapture');
+const { FixCapture, signatureOf, redact, librariesOf, diffText, explains } = require('../fixCapture');
 
 const BEFORE = `#include <WiFi.h>
 #include <DHT.h>
@@ -100,6 +100,151 @@ describe('FixCapture', () => {
     cap.observeBuild({ kind: 'compile', ok: false, sketchPath: '/s/b.ino', output: ERROR, code: BEFORE });
     t = 10_000 + 31 * 60 * 1000;
     expect(cap.observeBuild({ kind: 'compile', ok: true, sketchPath: '/s/b.ino', code: AFTER })).toBeNull();
-    expect(cap.stats()).toEqual({ fixes: 1, shared: 0, errorsSeen: 2 });
+    expect(cap.stats()).toEqual({ fixes: 1, shared: 0, unsolved: 0, errorsSeen: 2 });
+  });
+});
+
+describe('only a change that explains the error is a fix', () => {
+  // Recorded in real use: a build broken by its surroundings, and an unrelated edit made while it was.
+  const TOOLCHAIN = "xtensa-esp-elf-g++.exe: fatal error: cannot specify '-o' with '-c', '-S' or '-E' with multiple files\nError during build: exit status 1";
+  it('an unrelated edit while the toolchain was broken teaches nothing', () => {
+    const cap = new FixCapture();
+    cap.observeBuild({ kind: 'compile', ok: false, sketchPath: '/s/a.ino', output: TOOLCHAIN, failureCode: 'COMPILE_FAILED', code: 'void setup() {\n  rgbLedWrite(RGB_BUILTIN, 1, 2, 3);\n}\nvoid loop() {}\n' });
+    expect(cap.observeBuild({ kind: 'compile', ok: true, sketchPath: '/s/a.ino', code: 'void setup() {\n}\nvoid loop() {}\n' })).toBeNull();
+    expect(cap.stats()).toMatchObject({ fixes: 0, unsolved: 0 });
+  });
+
+  it('a change by name counts anywhere in the file, and a change elsewhere does not', () => {
+    const out = "/x/a.ino:40:3: error: 'class Adafruit_MPU6050' has no member named 'setRange'";
+    expect(explains(out, [{ file: '', diff: '@@ -3 +3 @@\n-  mpu.setRange(8);\n+  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);' }])).toBe(true);
+    expect(explains(out, [{ file: '', diff: '@@ -39 +39 @@\n+  // near the line it names' }])).toBe(true);
+    expect(explains(out, [{ file: '', diff: '@@ -3 +3 @@\n-  delay(10);\n+  delay(20);' }])).toBe(false);
+  });
+
+  it('the error\'s own file is the one that counts', () => {
+    const out = "C:\\Users\\a b\\s\\sensors.h:5:10: error: expected ';' before '}' token";
+    expect(explains(out, [{ file: 'sensors.h', diff: '@@ -5 +5 @@\n-int a\n+int a;' }])).toBe(true);
+    expect(explains(out, [{ file: 'a.ino', diff: '@@ -5 +5 @@\n-int a\n+int a;' }])).toBe(false);
+  });
+
+  it('two errors solved one after the other are two fixes, each with its own change', () => {
+    const cap = new FixCapture();
+    const one = 'void setup() {\n  ledcSetup(0, 1, 2);\n\n\n\n\n\n\n\n  digitalWrit(2, 1);\n}\n';
+    const two = one.replace('ledcSetup(0, 1, 2)', 'ledcAttach(2, 1, 2)');
+    const three = two.replace('digitalWrit(', 'digitalWrite(');
+    const fixes = [];
+    cap.on('fix', (f) => fixes.push(f));
+    cap.observeBuild({ kind: 'compile', ok: false, sketchPath: '/s/a.ino', output: "/s/a.ino:2:3: error: 'ledcSetup' was not declared in this scope", code: one });
+    cap.observeBuild({ kind: 'compile', ok: false, sketchPath: '/s/a.ino', output: "/s/a.ino:10:3: error: 'digitalWrit' was not declared in this scope", code: two });
+    cap.observeBuild({ kind: 'compile', ok: true, sketchPath: '/s/a.ino', code: three });
+    expect(fixes).toHaveLength(2);
+    expect(fixes[0].diff).toMatch(/ledcAttach/);
+    expect(fixes[0].diff).not.toMatch(/digitalWrite\(/);
+    expect(fixes[1].diff).toMatch(/digitalWrite\(/);
+    expect(fixes[1].diff).not.toMatch(/ledcAttach/);
+  });
+
+  it('a compile that works does not claim to have fixed the port', () => {
+    const cap = new FixCapture();
+    cap.observeBuild({ kind: 'upload', ok: false, sketchPath: '/s/a.ino', output: 'not in sync', failureCode: 'UPLOAD_SYNC', code: 'a' });
+    expect(cap.observeBuild({ kind: 'compile', ok: true, sketchPath: '/s/a.ino', code: 'b' })).toBeNull();
+    // The edit made meanwhile is not what freed the port, so no diff.
+    expect(cap.observeBuild({ kind: 'upload', ok: true, sketchPath: '/s/a.ino', code: 'b' })).toMatchObject({ kind: 'upload', diff: '' });
+  });
+
+  it('finds a change far down a long sketch', () => {
+    const long = Array.from({ length: 900 }, (_, i) => `// line ${i + 1}`);
+    const before = [...long.slice(0, 700), 'old();', ...long.slice(701)].join('\n');
+    expect(diffText(before, before.replace('old();', 'fresh();'))).toBe('@@ -699 +699 @@\n // line 699\n // line 700\n-old();\n+fresh();\n // line 702\n // line 703');
+  });
+});
+
+describe('whether a known fix works', () => {
+  const KNOWN = '@@ -6 +6 @@\n-  ledcSetup(0, 5000, 8);\n-  ledcAttachPin(2, 0);\n+  ledcAttach(2, 5000, 8);';
+  const start = () => {
+    const cap = new FixCapture();
+    const outcomes = [];
+    cap.on('outcome', (o) => outcomes.push(o));
+    cap.observeBuild({ kind: 'compile', ok: false, sketchPath: '/s/a.ino', fqbn: 'esp32:esp32:esp32:x=1', output: ERROR, code: BEFORE });
+    const { hash } = signatureOf(ERROR);
+    cap.offered('/s/a.ino', hash, [{ diffHash: 'abc123', diff: KNOWN }]);
+    return { cap, outcomes, hash };
+  };
+  it('used with other pins and the error went away: it worked', () => {
+    const { cap, outcomes, hash } = start();
+    cap.observeBuild({ kind: 'compile', ok: true, sketchPath: '/s/a.ino', code: AFTER.replace('ledcAttach(2, 5000', 'ledcAttach(19, 1000') });
+    expect(outcomes).toEqual([{ hash, diffHash: 'abc123', worked: true, board: 'esp32:esp32:esp32' }]);
+  });
+  it('used and the error is still there: it did not', () => {
+    const { cap, outcomes } = start();
+    cap.observeBuild({ kind: 'compile', ok: false, sketchPath: '/s/a.ino', output: ERROR, code: `${AFTER}// more\n` });
+    expect(outcomes).toEqual([expect.objectContaining({ worked: false })]);
+  });
+  it('not used: says nothing', () => {
+    const { cap, outcomes } = start();
+    cap.observeBuild({ kind: 'compile', ok: true, sketchPath: '/s/a.ino', code: BEFORE.replace(/ {2}ledc.*\n/g, '') });
+    expect(outcomes).toEqual([]);
+  });
+});
+
+describe('what was not solved', () => {
+  const fail = { kind: 'compile', ok: false, sketchPath: '/s/a.ino', fqbn: 'arduino:avr:uno', output: ERROR, code: BEFORE };
+  it('is recorded once the sketch is left alone, without any code', () => {
+    let t = 0;
+    const cap = new FixCapture({ now: () => t });
+    const open = [];
+    cap.on('unsolved', (u) => open.push(u));
+    cap.observeBuild(fail);
+    cap.observeBuild(fail);
+    cap.agentStopped('/s/a.ino', 'gave_up');
+    t = 31 * 60 * 1000;
+    cap.sweep();
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ kind: 'compile', ended: 'gave_up', attempts: 2, board: 'arduino:avr:uno', libraries: ['WiFi', 'DHT'], shared: false });
+    expect(JSON.stringify(open[0])).not.toMatch(/ledcAttachPin|HomeWiFi|hunter2|"diff"|"output"/);
+    cap.sweep();
+    expect(open).toHaveLength(1);
+  });
+  it('is not recorded when it was solved after all', () => {
+    let t = 0;
+    const cap = new FixCapture({ now: () => t });
+    cap.observeBuild(fail);
+    cap.agentStopped('/s/a.ino', 'out_of_steps');
+    cap.observeBuild({ ...fail, ok: true, code: AFTER });
+    t = 31 * 60 * 1000;
+    cap.sweep();
+    expect(cap.stats().unsolved).toBe(0);
+  });
+  it('survives the app being closed, and keeps no code on disk', () => {
+    const file = require('path').join(require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'learn-')), 'learning.json');
+    let t = 0;
+    new FixCapture({ file, now: () => t }).observeBuild(fail);
+    expect(require('fs').readFileSync(file, 'utf8')).not.toMatch(/ledcAttachPin/);
+    t = 31 * 60 * 1000;
+    const again = new FixCapture({ file, now: () => t });
+    again.sweep();
+    expect(again.unsharedUnsolved()).toEqual([expect.objectContaining({ ended: 'abandoned' })]);
+  });
+  it('a simulator check that never passed counts, one that passed later does not', () => {
+    let t = 0;
+    const cap = new FixCapture({ now: () => t });
+    const check = { sketchPath: '/s/a.ino', fqbn: 'arduino:avr:uno', code: BEFORE };
+    cap.observeCheck({ ...check, ok: false, problems: ['pin 13 toggles', 'serial contains "Hello Asha"'] });
+    cap.observeCheck({ ...check, ok: false, problems: ['pin 13 toggles'] });
+    t = 31 * 60 * 1000;
+    cap.sweep();
+    expect(cap.unsolved).toEqual([expect.objectContaining({ kind: 'simulate', signature: 'simulate:CHECK_FAILED:pin <n> toggles', ended: 'gave_up', attempts: 2 })]);
+    expect(JSON.stringify(cap.unsolved)).not.toMatch(/Asha/);
+    cap.observeCheck({ ...check, ok: false, problems: ['pin 5 high'] });
+    cap.observeCheck({ ...check, ok: true });
+    t *= 3;
+    cap.sweep();
+    expect(cap.unsolved).toHaveLength(1);
+  });
+  it('a part Impulse knows nothing about is noted once', () => {
+    const cap = new FixCapture();
+    expect(cap.gap('part', 'AS7341 <me@example.com>')).toMatchObject({ kind: 'knowledge', signature: 'knowledge:part:as7341 email' });
+    expect(cap.gap('part', 'as7341 <me@example.com>')).toBeNull();
+    expect(cap.unsolved).toHaveLength(1);
   });
 });

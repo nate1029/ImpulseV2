@@ -34,6 +34,8 @@ const SerialMonitor = require('./services/serialMonitor');
 const ErrorMemory = require('./services/errorMemory');
 const AIAgent = require('./services/ai/agent');
 const { FixCapture } = require('./services/ai/learning/fixCapture');
+const { createLearning } = require('./services/ai/learning/learning');
+const { FinishedProjects, isBlankSketch } = require('./services/ai/learning/projects');
 const { CloudAccount } = require('./services/cloud/account');
 const { cloudURL } = require('./services/cloud/config');
 const ChatStore = require('./services/chatStore');
@@ -568,7 +570,9 @@ app.whenReady().then(() => {
       getLastCompileResult: async () => uiState.lastCompileResult ?? null,
       getCircuit: async () => uiState.circuit ?? null,
       // Fixes that resolved the same error before: this computer's, then other people's.
-      knownFixes: async ({ output, kind, failureCode, board }) => learning?.known({ output, kind, failureCode, board }) ?? null,
+      knownFixes: async (failure) => learning?.known(failure) ?? null,
+      // Asked for something Impulse knows nothing about: that is where to add knowledge.
+      knowledgeGap: (what, name) => { learning?.capture.gap(what, name); },
     });
   }
 
@@ -628,41 +632,43 @@ app.whenReady().then(() => {
 });
 
 /**
- * Learning from fixes: a failed build followed by a success is a fix. Kept on
- * this computer; shared with Impulse Cloud when signed in and sharing is on
- * (PRIVACY.md). Known fixes join a failed build's tool result.
+ * Learning from fixes: a failed build followed by a success is a fix when the
+ * change explains the error, and what stays broken is an unsolved problem.
+ * Kept on this computer; shared with Impulse Cloud when signed in and sharing
+ * is on (PRIVACY.md). Known fixes join a failed build's tool result.
  */
 function setupLearning() {
   const Store = require('electron-store');
-  const prefs = new Store({ name: 'learning', defaults: { share: true } });
+  // Fixes carry a few changed lines; a finished project is the person's whole sketch, so that waits for their yes.
+  const prefs = new Store({ name: 'learning', defaults: { share: true, shareProjects: false } });
   const capture = new FixCapture({ file: path.join(app.getPath('userData'), 'learning.json') });
   capture.on('error', (e) => console.warn('[learning] could not save:', e?.message || e));
   const shareOn = () => prefs.get('share') !== false;
 
-  const share = async (fix) => {
-    if (!shareOn() || !cloudAccount?.status().signedIn) return;
-    const res = await cloudAccount.shareFix(fix).catch(() => null);
-    if (res?.ok) capture.markShared(fix.id);
-  };
-  capture.on('fix', (fix) => { share(fix).catch(() => {}); });
-  // Fixes recorded while signed out or offline go when the account is back.
-  const drain = () => { for (const fix of capture.unshared().slice(-20)) share(fix).catch(() => {}); };
-  cloudAccount?.on('change', (status) => { if (status.signedIn) drain(); });
+  const learned = createLearning({ capture, cloud: cloudAccount, commonFile: path.join(app.getPath('userData'), 'common-fixes.json'), shareOn });
+  cloudAccount?.on('change', (status) => { if (status.signedIn) learned.drain(); });
+  // Failures nobody came back to become unsolved problems.
+  setInterval(() => capture.sweep(), 10 * 60 * 1000).unref?.();
+  capture.sweep();
+  const projects = new FinishedProjects({ file: path.join(app.getPath('userData'), 'finished-projects.json'), cloud: cloudAccount, shareOn: () => prefs.get('shareProjects') === true });
+  const status = () => ({ share: shareOn(), shareProjects: projects.shareOn(), ...capture.stats() });
+  const coreVersionOf = (fqbn) => aiAgent?.toolExecutor?.boardKnowledge?.cache?.get(fqbn)?.coreVersion || '';
 
   // Every finished build or upload, with the sketch as it was at that moment.
   arduinoService.jobs.on('result', (ev) => {
     try {
       const fqbn = ev.fqbn || uiState.selectedBoard || null;
-      const details = aiAgent?.toolExecutor?.boardKnowledge?.cache?.get(fqbn) || null;
       capture.observeBuild({
         kind: ev.kind,
         ok: ev.ok,
         sketchPath: ev.sketchPath,
         fqbn,
-        coreVersion: details?.coreVersion || '',
+        coreVersion: coreVersionOf(fqbn),
         output: ev.ok ? '' : (ev.error?.output || ev.error?.message || ''),
         failureCode: ev.ok ? '' : (ev.error?.code || ''),
         excerpt: ev.ok ? '' : (ev.error?.excerpt || ''),
+        // The files that were built, whichever tab is in front.
+        files: learned.sketchFiles(ev.sketchPath),
         code: uiState.editorCode || '',
         editedBy: uiState.lastEditBy === 'agent' || uiState.lastEditBy === 'agent-pending' ? 'agent' : uiState.lastEditBy === 'user' ? 'user' : null,
         model: aiAgent?.currentProvider?.model || null,
@@ -673,25 +679,35 @@ function setupLearning() {
   });
 
   return {
-    status: () => ({ share: shareOn(), ...capture.stats() }),
+    status,
     async setShare(on) {
       prefs.set('share', !!on);
-      if (on) drain();
-      return { share: shareOn(), ...capture.stats() };
+      if (on) learned.drain();
+      return status();
     },
-    /** Known fixes for a failure: local first, then the cloud's (same board first). */
-    async known({ output, kind, failureCode, board }) {
-      const local = capture.lookup(output, kind, failureCode);
-      const out = { hash: local.hash, seenHere: local.count, local: local.fixes.map((f) => ({ fixedBy: f.fixedBy, board: f.board, diff: f.diff.slice(0, 1200), at: f.at })), shared: [] };
-      if (shareOn() && cloudAccount?.status().signedIn) {
-        const res = await cloudAccount.knownFixes(local.hash, board).catch(() => null);
-        if (res?.ok && res.data) {
-          out.sharedCount = res.data.fixes;
-          out.sharedUsers = res.data.users;
-          out.shared = (res.data.known || []).map((f) => ({ fixedBy: f.fixedBy, board: f.board, coreVersion: f.coreVersion, diff: String(f.diff || '').slice(0, 1200) }));
-        }
-      }
-      return out;
+    setShareProjects(on) {
+      prefs.set('shareProjects', !!on);
+      return status();
+    },
+    /** A request to the agent: noted, and answered with a finished project that already does it, if there is one. */
+    async asked(text, { first }) {
+      const fresh = first && isBlankSketch(Object.values(learned.sketchFiles(uiState.currentSketchPath || '')).join('\n'));
+      // The simulator's own repair prompts say nothing about what was wanted.
+      if (!text.startsWith('[SIMULATOR]')) projects.request(uiState.currentSketchPath, text, { first: fresh });
+      const fqbn = uiState.selectedBoard || '';
+      return fresh ? projects.like(text, { fqbn, coreVersion: coreVersionOf(fqbn) }) : null;
+    },
+    known: learned.known,
+    agentStopped: (how) => capture.agentStopped(uiState.currentSketchPath, how),
+    /** The simulator's verdict on the open sketch after the agent changed it. */
+    checked({ ok, problems, checks }) {
+      const fqbn = uiState.selectedBoard || null;
+      const files = learned.sketchFiles(uiState.currentSketchPath || '');
+      if (ok) projects.finished({ sketchPath: uiState.currentSketchPath, files, fqbn, coreVersion: coreVersionOf(fqbn), checks });
+      capture.observeCheck({
+        sketchPath: uiState.currentSketchPath, ok, problems, fqbn, coreVersion: coreVersionOf(fqbn),
+        code: Object.values(files).join('\n'), model: aiAgent?.currentProvider?.model || null,
+      });
     },
     capture,
   };

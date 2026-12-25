@@ -202,16 +202,52 @@ class CloudAccount extends EventEmitter {
     const body = {
       hash: fix.hash, signature: fix.signature, kind: fix.kind, failureCode: fix.failureCode, board: fix.board, core: fix.core,
       coreVersion: fix.coreVersion, libraries: fix.libraries, errorExcerpt: fix.errorExcerpt, diff: fix.diff, fixedBy: fix.fixedBy, model: fix.model,
+      explained: !!fix.explained,
     };
     return this.request('POST', '/v1/learn/fixes', { body });
   }
 
-  /** Fixes other people found for this error (same board first). */
-  async knownFixes(hash, board = null) {
+  /**
+   * Fixes other people found for this error (same board first) and, given the
+   * error's text (redacted), for errors like it.
+   */
+  async knownFixes(hash, board = null, excerpt = '') {
     if (!this.token || !/^[a-f0-9]{8,32}$/.test(String(hash || ''))) return { ok: false, data: null };
-    const q = new URLSearchParams({ hash });
-    if (board) q.set('board', board);
-    return this.request('GET', `/v1/learn/fixes?${q}`);
+    return this.request('POST', '/v1/learn/known', { body: { hash, board, excerpt } });
+  }
+
+  /** A problem nobody got past: its signature, board and libraries. Never code. */
+  async shareUnsolved(u) {
+    if (!this.token) return { ok: false, error: 'Not signed in.' };
+    const body = {
+      hash: u.hash, signature: u.signature, kind: u.kind, failureCode: u.failureCode, board: u.board, core: u.core, coreVersion: u.coreVersion,
+      libraries: u.libraries, errorExcerpt: u.errorExcerpt, ended: u.ended, attempts: u.attempts, model: u.model,
+    };
+    return this.request('POST', '/v1/learn/unsolved', { body });
+  }
+
+  /** Whether a known fix worked here, so good ones rise and bad ones are dropped. */
+  async fixOutcome({ hash, diffHash, worked, board }) {
+    if (!this.token) return { ok: false, error: 'Not signed in.' };
+    return this.request('POST', '/v1/learn/outcome', { body: { hash, diffHash, worked, board } });
+  }
+
+  /** A finished project, only when its owner switched that on. */
+  async shareProject(project) {
+    if (!this.token) return { ok: false, error: 'Not signed in.' };
+    return this.request('POST', '/v1/learn/recipes', { body: project });
+  }
+
+  /** Approved projects of other people that do something like `task`. */
+  async projectsLike(task, board) {
+    if (!this.token) return { ok: false, data: null };
+    return this.request('POST', '/v1/learn/recipes/find', { body: { task, board } });
+  }
+
+  /** The fixes most people need, for this computer's own copy. */
+  async commonFixes() {
+    if (!this.token) return { ok: false, data: null };
+    return this.request('GET', '/v1/knowledge/manifest');
   }
 
   // ── state ────────────────────────────────────────────────────────────────
@@ -228,6 +264,7 @@ class CloudAccount extends EventEmitter {
       isAdmin: !!me?.isAdmin,
       announcement: me?.announcement || null,
       maintenance: !!me?.maintenance,
+      projectSharing: !!me?.projectSharing,
       supabase: this.serverConfig?.supabase || null,
       welcomeCredits: this.serverConfig?.welcomeCredits ?? null,
       freeMonthlyCredits: this.serverConfig?.freeMonthlyCredits ?? null,

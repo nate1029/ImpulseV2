@@ -11,6 +11,7 @@
 
 const INDEX_TTL_MS = 6 * 60 * 60 * 1000;
 const INSTALLED_TTL_MS = 30 * 1000;
+const FOR_BOARD_TTL_MS = 10 * 60 * 1000; // cleared by an install
 
 /** "fatal error: Adafruit_SSD1306.h: No such file or directory" → the header. */
 const MISSING_HEADER = /fatal error:\s*([A-Za-z0-9_./+-]+\.h(?:pp)?):\s*No such file or directory/g;
@@ -125,6 +126,7 @@ class LibraryService {
     this.runCli = runCli;
     this._index = { at: 0, libraries: [] };
     this._installed = { at: 0, libraries: [] };
+    this._forBoard = new Map();
   }
 
   async _json(args, timeout = 60000) {
@@ -194,9 +196,27 @@ class LibraryService {
     return libraries;
   }
 
+  /**
+   * Every library a sketch for this board can include, with its folder: the
+   * ones installed here and the ones that come with the board's core.
+   */
+  async forBoard(fqbn) {
+    const key = String(fqbn || '').split(':').slice(0, 3).join(':');
+    const kept = this._forBoard.get(key);
+    if (kept && Date.now() - kept.at < FOR_BOARD_TTL_MS) return kept.libraries;
+    const data = await this._json(['lib', 'list', '--all', ...(key ? ['--fqbn', key] : [])], 60000);
+    const libraries = (data.installed_libraries || []).map((entry) => {
+      const lib = entry.library || entry;
+      return { name: lib.name, version: lib.version || '', dir: lib.install_dir || lib.source_dir || '', provides: lib.provides_includes || [], location: lib.location || '' };
+    });
+    this._forBoard.set(key, { at: Date.now(), libraries });
+    return libraries;
+  }
+
   /** Forget the installed list (after an install or uninstall). */
   invalidate() {
     this._installed = { at: 0, libraries: [] };
+    this._forBoard.clear();
   }
 
   /**

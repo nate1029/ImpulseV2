@@ -193,3 +193,60 @@ describe('the verify guard', () => {
     expect(c.executed).toEqual([]);
   });
 });
+
+describe('what Impulse already knows reaches the model', () => {
+  it('a tool\'s answer is read once, with nothing left out', async () => {
+    const { agent, calls } = agentWith([
+      { content: null, toolCalls: [{ id: '1', name: 'get_editor_code', arguments: {} }] },
+      { content: 'ok', toolCalls: [] },
+    ], { get_editor_code: { success: true, tool: 'get_editor_code', code: 'UNIQUE', rev: 3, result: { success: true, code: 'UNIQUE', rev: 3 } } });
+    const { toolResults } = await agent.processQuery('look', { hasFileOpen: true }, 'agent');
+    const { content } = calls[1].messages.find((m) => m.role === 'tool');
+    expect(content.match(/UNIQUE/g)).toHaveLength(1);
+    expect(JSON.parse(content)).toMatchObject({ success: true, tool: 'get_editor_code', code: 'UNIQUE', rev: 3 });
+    expect(toolResults[0].result.code).toBe('UNIQUE'); // the app still sees both
+  });
+
+  it('a failed verify carries the cause, the library\'s real functions, and how far to trust a known fix', async () => {
+    const failed = (knownFixes) => ({
+      success: false, tool: 'compile_sketch', code: 'CODE_ERROR', error: 'Compilation failed', excerpt: 'no member setRange',
+      decoded: [{ error: 'x', cause: 'The library has no such function.', fix: 'Use the one it has.', line: 4 }],
+      fromLibraries: ['Gyro 1.0: void setAccelerometerRange(range_t);'], knownFixes,
+    });
+    for (const [proven, words] of [[true, /What fixed this error before:\n@@ fix/], [false, /not confirmed[^\n]*\n@@ fix/]]) {
+      let n = 0;
+      const { agent, calls } = agentWith([
+        { content: null, toolCalls: [{ id: '1', name: 'edit_code', arguments: { operation: 'replace', startLine: 1, newCode: 'x' } }] },
+        { content: 'Done.', toolCalls: [] },
+        { content: 'Fixed.', toolCalls: [] },
+      ], { compile_sketch: () => (++n === 1 ? failed({ proven, local: [], shared: [{ diff: '@@ fix' }] }) : { success: true, tool: 'compile_sketch' }) });
+      await agent.processQuery('go', { hasFileOpen: true }, 'agent');
+      const { content } = calls[2].messages.find((m) => /\[VERIFY\]/.test(m.content));
+      expect(content).toMatch(/Cause \(line 4\): The library has no such function\. Fix: Use the one it has\./);
+      expect(content).toMatch(/setAccelerometerRange/);
+      expect(content).toMatch(words);
+    }
+  });
+
+  it('parts that clash are pointed out before a line is written', async () => {
+    const { agent, calls } = agentWith([{ content: 'ok', toolCalls: [] }]);
+    await agent.processQuery('MPU6050 and a DS3231 clock', { hasFileOpen: true, selectedBoard: 'arduino:avr:uno' }, 'agent');
+    expect(calls[0].messages[0].content).toMatch(/\[PARTS TOGETHER\][\s\S]*0x69/);
+  });
+
+  it('a finished project is offered with its tool, only when there is one', async () => {
+    const { agent, calls, executed } = agentWith([
+      { content: null, toolCalls: [{ id: '1', name: 'use_finished_project', arguments: {} }] },
+      { content: 'Here it is.', toolCalls: [] },
+      { content: 'Hello.', toolCalls: [] },
+    ]);
+    const finishedProject = { task: 'blink', sketch: 'void setup(){/*DONE*/}', board: 'arduino:avr:uno', from: 'this computer' };
+    await agent.processQuery('blink', { hasFileOpen: true, selectedBoard: 'arduino:avr:uno', finishedProject }, 'agent');
+    expect(calls[0].messages[0].content).toMatch(/\[A PROJECT THAT WORKED\][\s\S]*DONE/);
+    expect(calls[0].tools).toContain('use_finished_project');
+    expect(executed).toEqual(['use_finished_project', 'compile_sketch']); // it is an edit: it gets compiled
+    await agent.processQuery('hi', { hasFileOpen: true }, 'agent');
+    expect(calls[2].tools).not.toContain('use_finished_project');
+    expect(calls[2].messages[0].content).not.toMatch(/A PROJECT THAT WORKED/);
+  });
+});

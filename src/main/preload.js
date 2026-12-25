@@ -282,7 +282,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Learning from fixes: whether fixes are shared with Impulse Cloud, and what is kept here.
   learning: {
     status: () => ipcRenderer.invoke('learning:status'),
-    setShare: (share) => ipcRenderer.invoke('learning:set-share', !!share)
+    setShare: (share) => ipcRenderer.invoke('learning:set-share', !!share),
+    setShareProjects: (share) => ipcRenderer.invoke('learning:set-share-projects', !!share),
+    checked: (check) => ipcRenderer.invoke('learning:checked', check)
   },
 
   // Libraries: the index with what each library provides, installs with progress.

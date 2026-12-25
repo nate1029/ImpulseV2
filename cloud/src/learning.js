@@ -8,7 +8,9 @@
 //     finds a known fix — when the database has pgvector and an OpenAI key;
 //   * fix outcomes (did an applied fix work) that weight ranking by real success;
 //   * a precomputed fix_playbook so reads never scan every raw row;
-//   * opt-in working-sketch recipes that make first answers right, not just fixes.
+//   * opt-in working-sketch recipes that make first answers right, not just fixes;
+//   * what was not solved (migration 007), so the admin console shows where
+//     Impulse is weak, not only what it can already fix.
 
 import { createHash } from 'node:crypto';
 import { toVector } from './embed.js';
@@ -21,6 +23,10 @@ const LIMITS = { signature: 220, excerpt: 600, diff: 6 * 1024, board: 80, core: 
 const KINDS = new Set(['compile', 'upload']);
 const FIXED_BY = new Set(['agent', 'user', 'unknown']);
 const PROOFS = new Set(['compiled', 'simulated', 'hardware']);
+const UNSOLVED_KINDS = new Set(['compile', 'upload', 'simulate', 'knowledge']);
+const ENDED = new Set(['gave_up', 'out_of_steps', 'abandoned', 'no_knowledge']);
+// A known fix that failed more often than it worked is no longer offered.
+const USABLE = 'failed <= worked';
 const MANIFEST_TTL_MS = 5 * 60 * 1000;
 
 // A short, stable hash for a diff/task (dedup key), without pulling in crypto ceremony.
@@ -29,6 +35,16 @@ function shortHash(text) {
   const s = String(text || '');
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Whether a compile fix can be about the sketch at all: the error names a
+ * place in it, or a name the linker missed. Newer apps check the change itself
+ * and say so; this also holds back what older ones send.
+ */
+export function explained(fix) {
+  if (fix.kind !== 'compile') return true;
+  return fix.said !== false && (/<file>:/.test(fix.signature) || /undefined reference/.test(fix.signature));
 }
 
 /** What the apps' fix record must look like, bounded. Returns the cleaned record or an error message. */
@@ -55,6 +71,31 @@ export function validateFix(body) {
       coreVersion: str(body.coreVersion, LIMITS.version) || null,
       libraries, errorExcerpt: excerpt, diff,
       fixedBy: FIXED_BY.has(body.fixedBy) ? body.fixedBy : 'unknown',
+      model: str(body.model, LIMITS.model) || null,
+      said: typeof body.explained === 'boolean' ? body.explained : null,
+    },
+  };
+}
+
+/** What a report of an unsolved problem must look like: no code, no prompt, nothing it does not name. */
+export function validateUnsolved(body) {
+  if (!body || typeof body !== 'object') return { error: 'Send an unsolved problem.' };
+  const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const hash = str(body.hash, 32);
+  const signature = str(body.signature, LIMITS.signature);
+  if (!/^[a-f0-9]{8,32}$/.test(hash) || !signature) return { error: 'An unsolved problem needs a signature and its hash.' };
+  if (!UNSOLVED_KINDS.has(body.kind)) return { error: 'kind must be compile, upload, simulate or knowledge.' };
+  if (!ENDED.has(body.ended)) return { error: 'Say how it ended.' };
+  const libraries = Array.isArray(body.libraries) ? body.libraries.filter((l) => typeof l === 'string').slice(0, LIMITS.libraries).map((l) => l.slice(0, LIMITS.library)) : [];
+  return {
+    value: {
+      hash, signature, kind: body.kind, ended: body.ended, libraries,
+      failureCode: str(body.failureCode, 40) || null,
+      board: str(body.board, LIMITS.board) || null,
+      core: str(body.core, LIMITS.core) || null,
+      coreVersion: str(body.coreVersion, LIMITS.version) || null,
+      errorExcerpt: str(body.errorExcerpt, LIMITS.excerpt) || signature,
+      attempts: Number.isInteger(body.attempts) ? Math.min(1000, Math.max(1, body.attempts)) : 1,
       model: str(body.model, LIMITS.model) || null,
     },
   };
@@ -119,6 +160,31 @@ export async function topSignatures(pool, { days = 30, limit = 50 } = {}) {
 }
 
 /**
+ * Where Impulse is weak: the problems nobody got past over `days`, by how many
+ * people met them. `solved` counts the people who did get past the same one.
+ */
+export async function topUnsolved(pool, { days = 30, limit = 50 } = {}) {
+  const span = String(Math.min(365, Math.max(1, Number(days) || 30)));
+  const { rows } = await pool.query(
+    `select u.signature_hash, max(u.signature) as signature, max(u.kind) as kind, count(*)::int as times, count(distinct u.user_id)::int as users,
+            sum(u.attempts)::int as attempts, max(u.created_at) as last_at,
+            count(*) filter (where u.ended in ('gave_up', 'out_of_steps'))::int as agent_failed,
+            (array_agg(u.board order by u.created_at desc) filter (where u.board is not null))[1] as board,
+            (array_agg(u.core_version order by u.created_at desc) filter (where u.core_version is not null))[1] as core_version,
+            (array_agg(u.libraries order by u.created_at desc))[1:1] as libraries,
+            (array_agg(u.error_excerpt order by u.created_at desc))[1] as excerpt,
+            (select count(distinct f.user_id)::int from fix_record f where f.signature_hash = u.signature_hash) as solved
+     from unsolved_record u where u.created_at > now() - ($1 || ' days')::interval
+     group by u.signature_hash order by users desc, times desc, last_at desc limit $2`,
+    [span, Math.min(200, Math.max(1, Number(limit) || 50))],
+  );
+  return rows.map((r) => ({
+    hash: r.signature_hash, signature: r.signature, kind: r.kind, times: r.times, users: r.users, attempts: r.attempts, agentFailed: r.agent_failed,
+    solved: r.solved, lastAt: new Date(r.last_at).toISOString(), board: r.board, coreVersion: r.core_version, libraries: (r.libraries || []).flat(), excerpt: r.excerpt,
+  }));
+}
+
+/**
  * Rebuild fix_playbook from fix_record + fix_outcome. Ranked by proven success
  * first, then how many people it helped, then recency. Reads use this instead
  * of scanning every raw fix row. Safe to call on a schedule.
@@ -131,7 +197,7 @@ export async function refreshPlaybooks(pool) {
               (array_agg(core_version order by created_at desc) filter (where core_version is not null))[1] as core_version,
               count(*)::int as fixes, count(distinct user_id)::int as users,
               count(*) filter (where fixed_by = 'agent')::int as by_agent, max(created_at) as last_at
-       from fix_record where diff <> ''
+       from fix_record where diff <> '' and explained is not false
        group by signature_hash, coalesce(board, ''), md5(diff)
      ), o as (
        select signature_hash, diff_hash,
@@ -154,13 +220,23 @@ export async function refreshPlaybooks(pool) {
   // Drop playbook rows whose raw fixes are gone (a user deleted their data).
   await pool.query(
     `delete from fix_playbook p where not exists (
-       select 1 from fix_record r where r.signature_hash = p.signature_hash and md5(r.diff) = p.diff_hash)`,
+       select 1 from fix_record r where r.signature_hash = p.signature_hash and md5(r.diff) = p.diff_hash and r.explained is not false)`,
   );
 }
 
 /** Refresh the single served manifest row from the current top signatures. */
 export async function refreshManifest(pool) {
-  const top = await topSignatures(pool, { days: 30, limit: 50 });
+  // The diff served is the best-ranked one that still holds up, with how it has done.
+  const { rows: best } = await pool.query(
+    `select distinct on (signature_hash) signature_hash, diff, diff_hash, users, worked, failed, by_agent
+     from fix_playbook where ${USABLE} order by signature_hash, score desc`,
+  );
+  const ranked = new Map(best.map((r) => [r.signature_hash, r]));
+  const top = (await topSignatures(pool, { days: 30, limit: 50 })).map((s) => {
+    const r = ranked.get(s.hash);
+    if (!r) return { ...s, diff: '' };
+    return { ...s, diff: r.diff, diffHash: r.diff_hash, users: r.users, worked: r.worked, failed: r.failed, fixedBy: r.by_agent > 0 ? 'agent' : 'user' };
+  });
   const data = { version: 1, generatedAt: new Date().toISOString(), days: 30, signatures: top };
   await pool.query(
     `insert into knowledge_manifest (id, data, generated_at) values (1, $1, now())
@@ -208,7 +284,28 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
     })());
   }
 
+  /** What a lookup asks for: a body, or (apps up to 2.0.0-beta.3) the address. */
+  const askedFor = async (request) => (request.method === 'POST'
+    ? await request.json().catch(() => null) || {}
+    : Object.fromEntries(new URL(request.url).searchParams));
+
   let manifestCache = { at: 0, value: null };
+
+  // Nothing runs on a schedule: whoever asks when the ranking is old has it made again for the next one.
+  let refreshing = null;
+  let checkedAt = 0;
+  function refreshIfOld() {
+    if (refreshing || Date.now() - checkedAt < MANIFEST_TTL_MS) return;
+    checkedAt = Date.now();
+    refreshing = (async () => {
+      const { rows } = await pool.query(`select 1 from knowledge_manifest where id = 1 and generated_at > now() - interval '1 day'`);
+      if (rows.length) return;
+      await refreshPlaybooks(pool);
+      await refreshManifest(pool);
+      manifestCache = { at: 0, value: null };
+    })().catch((error) => log(`[learning] refresh failed: ${error.message}`)).finally(() => { refreshing = null; });
+    background(refreshing);
+  }
 
   return {
     /** POST /v1/learn/fixes: one fix record from the app. */
@@ -226,17 +323,19 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
       const f = checked.value;
       const appVersion = (request.headers.get('x-impulse-client') || '').slice(0, LIMITS.appVersion) || null;
       const { rows } = await pool.query(
-        `insert into fix_record (user_id, signature_hash, signature, kind, failure_code, board, core, core_version, libraries, error_excerpt, diff, fixed_by, model, app_version)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
-        [who.user.id, f.hash, f.signature, f.kind, f.failureCode, f.board, f.core, f.coreVersion, f.libraries, f.errorExcerpt, f.diff, f.fixedBy, f.model, appVersion],
+        `insert into fix_record (user_id, signature_hash, signature, kind, failure_code, board, core, core_version, libraries, error_excerpt, diff, fixed_by, model, app_version, explained)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
+        [who.user.id, f.hash, f.signature, f.kind, f.failureCode, f.board, f.core, f.coreVersion, f.libraries, f.errorExcerpt, f.diff, f.fixedBy, f.model, appVersion, explained(f)],
       );
-      embedFix(rows[0].id, `${f.signature}\n${f.errorExcerpt}`);
+      if (explained(f)) embedFix(rows[0].id, `${f.signature}\n${f.errorExcerpt}`);
       log(`[learning] fix ${f.hash} (${f.kind}, ${f.board || 'no board'}) from ${who.user.id}`);
       return json({ ok: true, stored: true, id: rows[0].id });
     },
 
     /**
-     * GET /v1/learn/fixes?hash=…&board=…&excerpt=…: known fixes for an error.
+     * GET /v1/learn/fixes?hash=…&board=…, or POST /v1/learn/known with
+     * { hash, board, excerpt }: known fixes for an error (the error's text
+     * travels in a body, never in an address that ends up in a log).
      * Exact signature first (precomputed playbook when it is warm, else live),
      * same board first; if that is thin and the text is given, similar errors
      * found semantically fill the rest.
@@ -244,11 +343,12 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
     async known(request) {
       const who = await signedIn(request);
       if (who.error) return who.error;
-      const url = new URL(request.url);
-      const hash = String(url.searchParams.get('hash') || '').slice(0, 32);
+      const asked = await askedFor(request);
+      const hash = String(asked.hash || '').slice(0, 32);
       if (!/^[a-f0-9]{8,32}$/.test(hash)) return fail(400, 'invalid_request', 'Send the error hash.');
-      const board = String(url.searchParams.get('board') || '').slice(0, 80) || null;
-      const excerpt = String(url.searchParams.get('excerpt') || '').slice(0, LIMITS.excerpt);
+      const board = String(asked.board || '').slice(0, 80) || null;
+      const excerpt = String(asked.excerpt || '').slice(0, LIMITS.excerpt);
+      refreshIfOld();
 
       const { rows: [stats] } = await pool.query(
         `select count(*)::int as fixes, count(distinct user_id)::int as users from fix_record where signature_hash = $1`, [hash],
@@ -256,8 +356,8 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
 
       // Ranked exact-signature fixes: the warm playbook, else a live scan.
       const play = await pool.query(
-        `select diff, nullif(board, '') as board, core_version, by_agent, worked, failed, last_at
-         from fix_playbook where signature_hash = $1
+        `select diff, diff_hash, nullif(board, '') as board, core_version, by_agent, users, worked, failed, last_at
+         from fix_playbook where signature_hash = $1 and ${USABLE}
          order by (board = coalesce($2, '')) desc, score desc limit 3`,
         [hash, board],
       );
@@ -265,20 +365,24 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
       if (play.rows.length) {
         known = play.rows.map((r) => ({
           diff: r.diff, board: r.board, coreVersion: r.core_version,
-          fixedBy: r.by_agent > 0 ? 'agent' : 'user', failureCode: null,
+          fixedBy: r.by_agent > 0 ? 'agent' : 'user', failureCode: null, diffHash: r.diff_hash, users: r.users,
           worked: r.worked, failed: r.failed, at: new Date(r.last_at).toISOString(),
         }));
       } else {
         const { rows } = await pool.query(
-          `select distinct on (diff) diff, board, core_version, fixed_by, failure_code, error_excerpt, created_at
-           from fix_record where signature_hash = $1 and diff <> ''
+          `select distinct on (diff) diff, md5(diff) as diff_hash, board, core_version, fixed_by, failure_code, error_excerpt, created_at,
+                  (select count(distinct o.user_id)::int from fix_record o where o.signature_hash = $1 and md5(o.diff) = md5(f.diff)) as users,
+                  (select count(*) filter (where worked)::int from fix_outcome o where o.signature_hash = $1 and o.diff_hash = md5(f.diff)) as worked,
+                  (select count(*) filter (where not worked)::int from fix_outcome o where o.signature_hash = $1 and o.diff_hash = md5(f.diff)) as failed
+           from fix_record f where signature_hash = $1 and diff <> '' and explained is not false
            order by diff, (board = $2) desc nulls last, created_at desc`,
           [hash, board],
         );
         known = rows
+          .filter((r) => r.failed <= r.worked)
           .sort((a, b) => Number(b.board === board) - Number(a.board === board) || new Date(b.created_at) - new Date(a.created_at))
           .slice(0, 3)
-          .map((r) => ({ diff: r.diff, board: r.board, coreVersion: r.core_version, fixedBy: r.fixed_by, failureCode: r.failure_code, at: new Date(r.created_at).toISOString() }));
+          .map((r) => ({ diff: r.diff, board: r.board, coreVersion: r.core_version, fixedBy: r.fixed_by, failureCode: r.failure_code, diffHash: r.diff_hash, users: r.users, worked: r.worked, failed: r.failed, at: new Date(r.created_at).toISOString() }));
       }
 
       // Thin exact result and we have the text: fill with semantically similar errors.
@@ -287,19 +391,20 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
         const vec = toVector(await embed(excerpt));
         if (vec) {
           const { rows } = await pool.query(
-            `select distinct on (diff) diff, board, core_version, fixed_by, signature, created_at,
+            `select distinct on (diff) diff, md5(diff) as diff_hash, signature_hash, board, core_version, fixed_by, signature, created_at,
                     (embedding <=> $1::vector) as distance
              from fix_record
-             where embedding is not null and diff <> '' and signature_hash <> $2
+             where embedding is not null and diff <> '' and explained is not false and signature_hash <> $2
+               and (embedding <=> $1::vector) < 0.35
              order by diff, distance asc
-             limit 20`,
+             limit 200`,
             [vec, hash],
           );
           similar = rows
             .filter((r) => r.distance < 0.35) // cosine distance; closer is more alike
             .sort((a, b) => a.distance - b.distance)
             .slice(0, 3)
-            .map((r) => ({ diff: r.diff, board: r.board, coreVersion: r.core_version, fixedBy: r.fixed_by, signature: r.signature, similarity: Number((1 - r.distance).toFixed(3)), similar: true }));
+            .map((r) => ({ diff: r.diff, board: r.board, coreVersion: r.core_version, fixedBy: r.fixed_by, signature: r.signature, hash: r.signature_hash, diffHash: r.diff_hash, similarity: Number((1 - r.distance).toFixed(3)), similar: true }));
         }
       }
 
@@ -323,6 +428,26 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
         [who.user.id, o.hash, o.diffHash, o.worked, o.board],
       );
       return json({ ok: true, stored: true });
+    },
+
+    /** POST /v1/learn/unsolved: a problem the app's user did not get past. */
+    async unsolved(request) {
+      const who = await signedIn(request);
+      if (who.error) return who.error;
+      const s = await settings.get();
+      if (!s.learningEnabled) return json({ ok: true, stored: false, reason: 'learning_off' });
+      const checked = validateUnsolved(await request.json().catch(() => null));
+      if (checked.error) return fail(400, 'invalid_unsolved', checked.error);
+      const { rows: [{ n }] } = await pool.query(`select count(*)::int as n from unsolved_record where user_id = $1 and created_at > now() - interval '1 hour'`, [who.user.id]);
+      if (n >= MAX_PER_HOUR) return fail(429, 'rate_limited', 'Too many reports this hour; the app will try again later.');
+      const u = checked.value;
+      const appVersion = (request.headers.get('x-impulse-client') || '').slice(0, LIMITS.appVersion) || null;
+      const { rows } = await pool.query(
+        `insert into unsolved_record (user_id, signature_hash, signature, kind, failure_code, board, core, core_version, libraries, error_excerpt, ended, attempts, model, app_version)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+        [who.user.id, u.hash, u.signature, u.kind, u.failureCode, u.board, u.core, u.coreVersion, u.libraries, u.errorExcerpt, u.ended, u.attempts, u.model, appVersion],
+      );
+      return json({ ok: true, stored: true, id: rows[0].id });
     },
 
     /** POST /v1/learn/recipes: an opt-in working, verified sketch (off unless the owner enables it). */
@@ -354,14 +479,14 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
       return json({ ok: true, stored: true, id: rows[0].id });
     },
 
-    /** GET /v1/learn/recipes?task=…&board=…: proven sketches for a similar task, same board first. */
+    /** GET /v1/learn/recipes?task=…&board=…, or POST /v1/learn/recipes/find: sketches an admin approved for a similar task, same board first. */
     async recipes(request) {
       const who = await signedIn(request);
       if (who.error) return who.error;
-      const url = new URL(request.url);
-      const task = String(url.searchParams.get('task') || '').slice(0, LIMITS.task).trim();
+      const asked = await askedFor(request);
+      const task = String(asked.task || '').slice(0, LIMITS.task).trim();
       if (!task) return fail(400, 'invalid_request', 'Send the task.');
-      const board = String(url.searchParams.get('board') || '').slice(0, 80) || null;
+      const board = String(asked.board || '').slice(0, 80) || null;
 
       // Semantic match when we can; fall back to exact task+board when it is
       // unavailable or finds nothing (e.g. a recipe not embedded yet).
@@ -371,7 +496,7 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
           const { rows } = await pool.query(
             `select board, core, core_version, task, sketch, libraries, proof, created_at,
                     (embedding <=> $1::vector) as distance
-             from recipe_record where embedding is not null
+             from recipe_record where embedding is not null and approved
              order by (board = $2) desc, distance asc limit 5`,
             [vec, board],
           );
@@ -385,7 +510,7 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
       const taskHash = shortHash(`${board || ''}|${task.toLowerCase()}`);
       const { rows } = await pool.query(
         `select board, core, core_version, task, sketch, libraries, proof, created_at
-         from recipe_record where task_hash = $1 order by created_at desc limit 3`,
+         from recipe_record where task_hash = $1 and approved order by created_at desc limit 3`,
         [taskHash],
       );
       return json({ task, board, recipes: rows.map((r) => ({ board: r.board, core: r.core, coreVersion: r.core_version, task: r.task, sketch: r.sketch, libraries: r.libraries, proof: r.proof, at: new Date(r.created_at).toISOString() })) });
@@ -397,9 +522,8 @@ export function createLearningApi({ pool, auth, settings, embed = null, backgrou
       if (who.error) return who.error;
       if (!manifestCache.value || Date.now() - manifestCache.at > MANIFEST_TTL_MS) {
         // Serve the precomputed row if it exists; otherwise compute live (first run / tests).
-        const { rows } = await pool.query(`select data, generated_at < now() - interval '1 day' as old from knowledge_manifest where id = 1`);
-        // Nothing runs on a schedule: whoever asks when it is a day old has it made again for the next one.
-        if (!rows[0] || rows[0].old) background(refreshPlaybooks(pool).then(() => refreshManifest(pool)));
+        const { rows } = await pool.query(`select data from knowledge_manifest where id = 1`);
+        refreshIfOld();
         const value = rows[0]?.data || { version: 1, generatedAt: new Date().toISOString(), days: 30, signatures: await topSignatures(pool, { days: 30, limit: 50 }) };
         manifestCache = { at: Date.now(), value };
       }

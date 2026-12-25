@@ -41,6 +41,13 @@ the address 10.0.2.15.
   rewrites, and, if the sketch still does not compile or the linter still
   finds an error, one more round with the model, given the decoded causes and
   the linter's findings.
+- `agent`: the app's own agent, with its tools and its compile loop, in a
+  process of its own (`scripts/bench-agent.cjs`). The only variant that shows
+  what a change to the agent does. `--agent-from DIR` runs the agent of another
+  checkout, so two versions answer the same tasks; `--samples 3` asks each
+  task three times, because one answer says little. `--model reference` puts a
+  stand-in in the model's place that writes the reference sketch: it tries
+  the whole loop and costs nothing.
 - `reference`: the task's reference sketch (validates the tasks).
 
 Compile-only tasks (`compileOnly`, for features the simulator cannot run,

@@ -119,6 +119,24 @@ build fails, the version before it keeps running.
    address), signing certificates, a payment provider. Before money comes in,
    check Vercel's terms: the free plan is for non-commercial use.
 
+### Version 2 of the agent (branch `v2-learning`, not merged, not live)
+
+- [x] Built: stricter self-learning, unsolved problems recorded, search in the
+      installed libraries, the parts-together check, finished projects
+- [ ] Checks still open (stopped half way on 2026-12-25): two steps of
+      `npm run test:e2e` time out (the first build's check and running circuit,
+      then the board switch), cause not known; benchmark tasks `uno-imu-clock`,
+      `esp32-imu-range` and `esp32-weather-wifi` have no result yet; a real
+      failed compile that names a wrong library function
+- [ ] Compared with version 1 using the real model (`npm run bench`, variant
+      `agent`; costs money, so only after the owner's yes)
+- [ ] Merged. **Merging puts the server live and runs migration
+      `007_unsolved.sql` on the real database**; the released app keeps working
+      with it
+- [ ] After that: read what people could not solve in the admin console ›
+      Learning, and approve finished projects there (that switch is off in
+      Settings)
+
 ## 7. Decisions
 
 | Date | Decision | Why |
@@ -139,10 +157,18 @@ build fails, the version before it keeps running.
 | 2026-12 | The cloud moves to the Impulse Gmail | the project's accounts in one place |
 | 2026-12 | Changed: website, server and admin console are one Vercel project on one address. No Render | one host, one address, one sign-in; nothing falls asleep |
 | 2026-12 | Changed: problem reports and privacy questions go to `nate1029/ImpulseV2`; deleting an account goes through the contact form | the partner's repository is not where the app lives; an issue is public |
+| 2026-12 | The AI searches the libraries installed on the person's computer, by words, per part. No vector database per part | exact version, nothing to keep up to date, no cost per search |
+| 2026-12 | Unsolved problems are recorded too: the error, never the code | they show where Impulse falls short |
+| 2026-12 | Finished projects stay on the computer unless the person switches sharing on, and nobody else gets one before an admin approves it | they hold a whole sketch and what the person asked for |
 
 ## 8. What was done
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
+
+- **2026-12-25** Version 2 of the agent built on branch `v2-learning` (see
+  section 6). The false lessons version 1 learned from unrelated edits are no
+  longer offered once this is live. The benchmark can now run the app's real
+  agent, from any version, and has five tasks with several parts.
 
 - **2026-12-25** The one site went live at `https://impulseide.vercel.app`. Version
   2.0.0-beta.3, the first public one, released for Windows, Mac and Linux. Not

@@ -1727,6 +1727,282 @@
     "serial matches /boots=\\d+/"
    ],
    "seconds": 5
+  },
+  {
+   "id": "uno-imu-clock",
+   "board": "uno",
+   "category": "together",
+   "ask": "An MPU6050 and a DS1307 clock module share the Uno's I2C pins. Print IMU ok once the MPU6050 is initialised and CLOCK ok once the clock answers, then print the acceleration on X every second.",
+   "expect": [
+    "serial contains \"IMU ok\"",
+    "serial contains \"CLOCK ok\""
+   ],
+   "seconds": 5,
+   "circuit": {
+    "parts": [
+     {
+      "type": "wokwi-mpu6050",
+      "id": "imu1"
+     },
+     {
+      "type": "wokwi-ds1307",
+      "id": "rtc1"
+     }
+    ],
+    "connections": [
+     [
+      "imu1:SDA",
+      "uno:A4"
+     ],
+     [
+      "imu1:SCL",
+      "uno:A5"
+     ],
+     [
+      "imu1:VCC",
+      "uno:5V"
+     ],
+     [
+      "imu1:GND",
+      "uno:GND.1"
+     ],
+     [
+      "imu1:AD0",
+      "uno:5V"
+     ],
+     [
+      "rtc1:SDA",
+      "uno:A4"
+     ],
+     [
+      "rtc1:SCL",
+      "uno:A5"
+     ],
+     [
+      "rtc1:5V",
+      "uno:5V"
+     ],
+     [
+      "rtc1:GND",
+      "uno:GND.1"
+     ]
+    ]
+   },
+   "why": "Both parts answer at 0x68. AD0 is wired HIGH, so the MPU6050 is at 0x69 and begin() has to say so."
+  },
+  {
+   "id": "uno-weather-oled",
+   "board": "uno",
+   "category": "together",
+   "ask": "DHT22 data pin on pin 2 and a 128x64 I2C OLED on the Uno's I2C pins. Show the temperature and humidity on the OLED, and every 2 seconds print the reading exactly as T=<degrees C, one decimal> H=<percent, one decimal>. Print OLED ok once the display is initialised.",
+   "expect": [
+    "serial contains \"OLED ok\"",
+    "serial contains \"T=24.0 H=40.0\""
+   ],
+   "seconds": 6,
+   "circuit": {
+    "parts": [
+     {
+      "type": "wokwi-dht22",
+      "id": "dht1"
+     },
+     {
+      "type": "wokwi-ssd1306",
+      "id": "oled1"
+     }
+    ],
+    "connections": [
+     [
+      "dht1:SDA",
+      "uno:2"
+     ],
+     [
+      "dht1:VCC",
+      "uno:5V"
+     ],
+     [
+      "dht1:GND",
+      "uno:GND.1"
+     ],
+     [
+      "oled1:DATA",
+      "uno:A4"
+     ],
+     [
+      "oled1:CLK",
+      "uno:A5"
+     ],
+     [
+      "oled1:VIN",
+      "uno:5V"
+     ],
+     [
+      "oled1:GND",
+      "uno:GND.1"
+     ]
+    ]
+   },
+   "why": "The display's 1 KB buffer comes out of the Uno's 2 KB of memory."
+  },
+  {
+   "id": "uno-parking-gate",
+   "board": "uno",
+   "category": "together",
+   "ask": "HC-SR04 with TRIG on pin 7 and ECHO on pin 8, and a servo on pin 9. Hold the servo at 90 degrees while something is closer than 20 cm and at 0 degrees otherwise. Every 500 ms print Distance: <whole centimetres> cm.",
+   "expect": [
+    "serial matches /Distance: (99|100|101) cm/",
+    "pin 9 frequency 50Hz ±5%"
+   ],
+   "seconds": 5,
+   "circuit": {
+    "parts": [
+     {
+      "type": "wokwi-hc-sr04",
+      "id": "sonar1"
+     },
+     {
+      "type": "wokwi-servo",
+      "id": "servo1"
+     }
+    ],
+    "connections": [
+     [
+      "sonar1:TRIG",
+      "uno:7"
+     ],
+     [
+      "sonar1:ECHO",
+      "uno:8"
+     ],
+     [
+      "sonar1:VCC",
+      "uno:5V"
+     ],
+     [
+      "sonar1:GND",
+      "uno:GND.1"
+     ],
+     [
+      "servo1:PWM",
+      "uno:9"
+     ],
+     [
+      "servo1:V+",
+      "uno:5V"
+     ],
+     [
+      "servo1:GND",
+      "uno:GND.1"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "esp32-imu-range",
+   "board": "esp32",
+   "category": "together",
+   "ask": "MPU6050 and a 128x64 I2C OLED on the DevKit's default I2C pins. Set the accelerometer to plus or minus 8 g, read the setting back from the sensor and print it exactly as Range: 8 g. Show the acceleration on X on the OLED.",
+   "expect": [
+    "serial contains \"Range: 8 g\""
+   ],
+   "seconds": 6,
+   "circuit": {
+    "parts": [
+     {
+      "type": "wokwi-mpu6050",
+      "id": "imu1"
+     },
+     {
+      "type": "wokwi-ssd1306",
+      "id": "oled1"
+     }
+    ],
+    "connections": [
+     [
+      "imu1:SDA",
+      "esp:D21"
+     ],
+     [
+      "imu1:SCL",
+      "esp:D22"
+     ],
+     [
+      "imu1:VCC",
+      "esp:3V3"
+     ],
+     [
+      "imu1:GND",
+      "esp:GND.1"
+     ],
+     [
+      "oled1:DATA",
+      "esp:D21"
+     ],
+     [
+      "oled1:CLK",
+      "esp:D22"
+     ],
+     [
+      "oled1:3V3",
+      "esp:3V3"
+     ],
+     [
+      "oled1:GND",
+      "esp:GND.1"
+     ]
+    ]
+   },
+   "why": "Needs the library's own names for the range, which are easy to guess wrong."
+  },
+  {
+   "id": "esp32-weather-wifi",
+   "board": "esp32",
+   "category": "together",
+   "ask": "DHT22 data pin on GPIO 4 and a servo on GPIO 13. Connect to the Wi-Fi network ImpulseNet with the password impulse123 and print IP: followed by the IP address. Every 2 seconds print the reading exactly as T=<degrees C, one decimal> H=<percent, one decimal>, and hold the servo at 90 degrees when it is warmer than 20 C.",
+   "expect": [
+    "serial contains \"IP: 10.0.2.15\"",
+    "serial contains \"T=24.0 H=40.0\"",
+    "pin 13 frequency 50Hz ±10%"
+   ],
+   "seconds": 8,
+   "circuit": {
+    "parts": [
+     {
+      "type": "wokwi-dht22",
+      "id": "dht1"
+     },
+     {
+      "type": "wokwi-servo",
+      "id": "servo1"
+     }
+    ],
+    "connections": [
+     [
+      "dht1:SDA",
+      "esp:D4"
+     ],
+     [
+      "dht1:VCC",
+      "esp:3V3"
+     ],
+     [
+      "dht1:GND",
+      "esp:GND.1"
+     ],
+     [
+      "servo1:PWM",
+      "esp:D13"
+     ],
+     [
+      "servo1:V+",
+      "esp:VIN"
+     ],
+     [
+      "servo1:GND",
+      "esp:GND.1"
+     ]
+    ]
+   }
   }
  ]
 }

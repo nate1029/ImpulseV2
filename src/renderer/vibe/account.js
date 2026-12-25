@@ -276,12 +276,21 @@ export function createAccount({ api, onSignedIn }) {
       {
         label: learning.share ? 'Sharing fixes: on' : 'Sharing fixes: off',
         icon: ICON.checkSmall,
-        sub: learning.share ? 'Each fix helps everyone. Your sketch stays private.' : 'Fixes stay on this computer',
+        sub: learning.share ? 'Fixes and unsolved errors help everyone. Your sketch stays private.' : 'Fixes stay on this computer',
         onSelect: async () => {
           const res = await api.learning?.setShare?.(!learning.share).catch(() => null);
           if (res?.success) { learning = res.data; toast(learning.share ? 'Sharing fixes is on' : 'Sharing fixes is off'); }
         },
       },
+      status.projectSharing ? {
+        label: learning.shareProjects ? 'Sharing finished projects: on' : 'Sharing finished projects: off',
+        icon: ICON.checkSmall,
+        sub: learning.shareProjects ? 'Sketches that passed their checks, and what you asked for' : 'Your sketches stay on this computer',
+        onSelect: async () => {
+          const res = await api.learning?.setShareProjects?.(!learning.shareProjects).catch(() => null);
+          if (res?.success) { learning = res.data; toast(learning.shareProjects ? 'Sharing finished projects is on' : 'Sharing finished projects is off'); }
+        },
+      } : null,
       status.isAdmin ? { label: 'Admin console', icon: ICON.shield, sub: 'Opens in your browser', onSelect: () => api.cloud.openAdmin() } : null,
       ...extra,
       { separator: true },
