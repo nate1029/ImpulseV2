@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Small animations that say something.** Discs turn while Impulse thinks, a light travels round the message box while it works, answers arrive in blue ink, a build fills two rows of discs, and a green ring says it worked. Ideas roll through the empty box, menus grow from their button, credits roll, and the logo draws itself when Impulse opens. With "reduce motion" on, all of it stays still.
+- **Tell us what you think** while signing up on the website or on your account page.
+
+### Fixed
+
+- Select all takes the conversation, not the names of the buttons round it.
+
 ### Changed
 
 - **One logo.** The app icon, the sidebar, the admin console and the page after signing in now show the same Impulse mark as the website.

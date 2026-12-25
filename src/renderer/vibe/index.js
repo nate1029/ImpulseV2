@@ -15,6 +15,7 @@ import { refillWhen } from './credits-text.js';
 import { createBench } from './bench.js';
 import { closePopover, menu, popover } from './menu.js';
 import { ICON } from './icons.js';
+import { discMeter, flipDiscs, ideas, inkIn, lightUp, makeRoom, morph, opening, rollingNumber, slideSwitch, wordStack } from './motion.js';
 import { avatar, fill, fmtCredits, h, icon, led, MOD, SHOW_IN_FOLDER, timeAgo, toast } from './dom.js';
 import { stepLabel } from './steps.js';
 import { verdictText } from '../verify.js';
@@ -86,12 +87,16 @@ const announce = h('span', { class: 'v-announce', hidden: true }, led('amber'), 
 const input = h('textarea', { class: 'v-input', rows: '1', spellcheck: 'false', 'aria-label': 'Message Impulse' });
 const modeButtons = Object.entries(MODES).map(([id, m]) => h('button', { type: 'button', 'aria-pressed': 'false', dataset: { mode: id }, title: m.title, text: m.label, onclick: () => setChatMode(id) }));
 const modeSwitch = h('div', { class: 'v-switch', role: 'group', 'aria-label': 'Mode' }, modeButtons);
+const placeSwitch = slideSwitch(modeSwitch);
 const plusButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Add to your project', title: 'Libraries, files, examples…', 'aria-haspopup': 'menu', 'aria-expanded': 'false', html: ICON.plus });
 const sendButton = h('button', { type: 'submit', class: 'v-send', 'aria-label': 'Send', title: 'Send (Enter)', html: ICON.send, disabled: true });
+const hints = ideas(input);
 const composer = h('form', { class: 'v-composer', novalidate: true },
+  hints.el,
   input,
   h('div', { class: 'v-composer-row' }, modeSwitch, plusButton, h('span', { class: 'v-spacer' }), sendButton));
 const hint = h('span', { class: 'v-hint', text: 'Enter to send · Shift+Enter for a new line' });
+const creditsLeft = rollingNumber();
 const creditsButton = h('button', { type: 'button', class: 'v-credits', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
 // The gateway refuses AI below 1 credit (MIN_TO_START). Keep the UI's "out of
 // credits" state in step, so a balance the server will reject never looks usable.
@@ -228,6 +233,7 @@ function greet() {
 function setEmpty(isEmpty) {
   emptyState.hidden = !isEmpty;
   thread.hidden = isEmpty;
+  showIdeas();
   if (!charField) return;
   if (isEmpty) {
     field.removeAttribute('data-leaving');
@@ -360,11 +366,10 @@ const FIXING = 'Fixing an error that came up';
 /** What is happening now: one line whose words change, with a timer. Nothing is listed. */
 function liveMessage(first = 'Thinking') {
   const started = performance.now();
-  const label = h('span', { class: 'v-now', text: `${first}…` });
+  const words = wordStack(`${first}…`);
   const timer = h('span', { class: 'v-label', text: '0.0s' });
   const el = h('div', { class: 'v-msg-ai', 'aria-busy': 'true' },
-    readout([led('amber', { pulse: true }), label, timer]),
-    h('div', { class: 'v-signal', 'aria-hidden': 'true' }));
+    h('div', { class: 'v-working' }, flipDiscs(), words.el, timer));
   const tick = setInterval(() => { timer.textContent = seconds(performance.now() - started); }, 100);
   let fixing = first === FIXING;
   return {
@@ -372,7 +377,7 @@ function liveMessage(first = 'Thinking') {
     /** The compile that belongs to this line (onBuildEvent). */
     job: null,
     say(text) {
-      if (label.textContent !== `${text}…`) label.textContent = `${text}…`;
+      words.say(`${text}…`);
     },
     /** The agent's next step. After a failed compile, thinking and editing are the fix. */
     step(step) {
@@ -395,7 +400,8 @@ function setBusy(on) {
   busy = on;
   api.ui?.setWorking?.(on);
   sendButton.toggleAttribute('data-busy', on);
-  sendButton.innerHTML = on ? ICON.stop : ICON.send;
+  if (sendButton.getAttribute('aria-label') !== (on ? 'Stop' : 'Send')) morph(sendButton, on ? ICON.stop : ICON.send);
+  composer.toggleAttribute('data-working', on);
   sendButton.setAttribute('aria-label', on ? 'Stop' : 'Send');
   sendButton.title = on ? 'Stop (Esc)' : 'Send (Enter)';
   sendButton.disabled = !on && !input.value.trim();
@@ -419,7 +425,7 @@ async function repairPrompt(check) {
 /** How the simulator check ended, as a card. */
 function tellCheck(check) {
   if (!check.ok) chats.set({ status: 'error' });
-  append(verifyCard(chats.add({ role: 'card', kind: 'verify', result: check })));
+  append(lightUp(verifyCard(chats.add({ role: 'card', kind: 'verify', result: check }))));
 }
 
 /**
@@ -550,6 +556,7 @@ async function send(textArg, { mode: modeArg, show, repair = null } = {}) {
   } else {
     live.el.replaceWith(answerEl);
   }
+  if (ok) inkIn(answerEl.querySelector('.v-prose'));
   chats.set({ status: ok ? 'ok' : result?.stopped ? 'stopped' : 'error' });
   setBusy(false);
   renderChats();
@@ -621,6 +628,12 @@ function autosize() {
   input.style.height = 'auto';
   input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
   if (!busy) sendButton.disabled = !input.value.trim();
+  showIdeas();
+}
+
+/** Ideas roll through the box only while a new chat has nothing in it. */
+function showIdeas() {
+  hints.show(mode, !emptyState.hidden && !input.value);
 }
 
 function setChatMode(next) {
@@ -628,6 +641,8 @@ function setChatMode(next) {
   impulse.ai.setMode(mode);
   for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   input.placeholder = MODES[mode].placeholder;
+  placeSwitch();
+  showIdeas();
 }
 
 function openPlusMenu(anchor) {
@@ -680,8 +695,7 @@ function liveBuildCard(info) {
   const started = performance.now();
   const timer = h('span', { class: 'v-step-time', text: '0.0s' });
   const stage = h('span', { class: 'v-label', text: info.kind === 'upload' ? 'Compiling' : 'Starting' });
-  const bar = h('span');
-  const meter = h('div', { class: 'v-meter v-build-meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', hidden: true }, bar);
+  const meter = discMeter();
   const log = h('pre', { class: 'v-card-log v-build-log', hidden: true });
   const all = [];
   let drawing = '';
@@ -696,7 +710,7 @@ function liveBuildCard(info) {
   const el = h('div', { class: 'v-msg-ai', 'aria-busy': 'true', dataset: { build: info.id } },
     h('div', { class: 'v-card v-build' },
       h('div', { class: 'v-card-head' }, led('amber', { pulse: true }), h('span', { text: info.title }), timer),
-      h('div', { class: 'v-build-stage' }, stage, meter),
+      h('div', { class: 'v-build-stage' }, stage, meter.el),
       log));
   const tick = setInterval(() => { timer.textContent = seconds(performance.now() - started); }, 100);
   return {
@@ -716,13 +730,10 @@ function liveBuildCard(info) {
     stage(label) {
       stageText = label;
       stage.textContent = label;
-      meter.hidden = true;
-      bar.style.width = '0%';
+      meter.set(null);
     },
     progress(pct) {
-      meter.hidden = false;
-      bar.style.width = `${pct}%`;
-      meter.setAttribute('aria-valuenow', String(pct));
+      meter.set(pct);
       stage.textContent = `${stageText} ${pct}%`;
       setAnnounce(`${info.kind === 'upload' ? 'Upload' : 'Build'}: ${stageText.toLowerCase()} ${pct}%`, 'amber', { pulse: true });
     },
@@ -874,7 +885,7 @@ function onBuildEvent(ev) {
       error: ev.ok ? null : { code: ev.error?.code || null, title: ev.error?.title || '', hint: ev.error?.hint || '', excerpt: ev.error?.excerpt || '', diagnostics: (ev.error?.diagnostics || []).slice(0, 8) },
       log: live.tail(200),
     });
-    live.el.replaceWith(buildRecordCard(record));
+    live.el.replaceWith(lightUp(buildRecordCard(record)));
     renderChats();
   }
 }
@@ -1016,7 +1027,8 @@ function renderCredits() {
     html: `<svg class="v-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="track" cx="8" cy="8" r="${r}"/><circle class="fill" cx="8" cy="8" r="${r}" stroke-dasharray="${len.toFixed(2)}" stroke-dashoffset="${(len * (1 - share)).toFixed(2)}"/></svg>`,
     style: 'display:inline-flex',
   });
-  fill(creditsButton, ring, h('span', { text: fmtCredits(c.remaining) }));
+  creditsLeft.set(fmtCredits(c.remaining));
+  fill(creditsButton, ring, creditsLeft.el);
   if (level) creditsButton.dataset.level = level;
   else creditsButton.removeAttribute('data-level');
   creditsButton.setAttribute('aria-label', `${fmtCredits(c.remaining)} credits left. Details`);
@@ -1115,7 +1127,7 @@ function renderChats() {
     const isCurrent = c.id === chats.current.id;
     const state = ['error', 'working', 'stopped'].includes(c.status) ? 'amber' : c.project ? 'green' : null;
     const more = h('button', { type: 'button', class: 'v-icon-btn v-chat-more', 'aria-label': `More for ${c.title}`, html: ICON.more });
-    const row = h('div', { class: 'v-chat', 'aria-current': String(isCurrent) },
+    const row = h('div', { class: 'v-chat', 'aria-current': String(isCurrent), dataset: { chat: c.id } },
       h('button', { type: 'button', class: 'v-chat-open', 'aria-current': String(isCurrent), title: c.title, onclick: () => openChat(c.id) },
         led(isCurrent && busy ? 'amber' : state, { pulse: isCurrent && busy }), h('span', { class: 'v-chat-title', text: c.title })),
       more);
@@ -1126,7 +1138,9 @@ function renderChats() {
         h('button', { type: 'button', class: 'v-chat-file', title: f.path, onclick: () => openFile(f.path) }, icon(ICON.file), h('span', { class: 'v-chat-file-name', text: f.name }))))));
     }
   }
+  const settle = makeRoom(chatList);
   fill(chatList, ...nodes);
+  settle();
 }
 
 async function openFile(path) {
@@ -1354,6 +1368,7 @@ function wire() {
 /* ═════════════════════════════ start ════════════════════════════════════ */
 
 export async function startChatMode() {
+  opening();
   document.body.append(root);
   bench = createBench({ host: root, impulse, onChange: onBenchChange });
 
