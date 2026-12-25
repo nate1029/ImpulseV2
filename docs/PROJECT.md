@@ -63,7 +63,7 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 | Partner's website repository | `github.com/Meet-1010/impulse-main-website`, private | GitHub `Meet-1010` | replaced by `website/` here |
 | Partner's repository | `github.com/Meet-1010/Impulse-IDE-v2` | GitHub `Meet-1010` | separate history, old cloud; never merge whole |
 | Old cloud server | Google Cloud Run, `impulse-cloud-1008821972739.us-west1.run.app` | unknown | still answers, nobody can sign in; to be shut down |
-| Webhook for the live screen | GitHub › `nate1029/ImpulseV2` › Settings › Webhooks | GitHub `nate1029` | **not made yet**: new stars show late and without names ([LIVE.md](LIVE.md)) |
+| Webhook for the live screen | GitHub › `nate1029/ImpulseV2` › Settings › Webhooks | GitHub `nate1029` | checked 2026-12-26: only the event Stars, GitHub's test call got 200 ([LIVE.md](LIVE.md)) |
 | Domain | none yet | | |
 | Signing certificates | none: Windows and Mac warn on install | | |
 
@@ -118,7 +118,7 @@ build fails, the version before it keeps running.
       `feedback` and `paper_entry` exist) and `/v1/live` answers
 - [x] The partner's account is an admin (they sign in on the website once, then
       admin console › Users › the person › role): the remote needs it
-- [ ] The webhook for stars, by the owner of the repository, two minutes
+- [x] The webhook for stars, by the owner of the repository, two minutes
       ([LIVE.md](LIVE.md), "Connect GitHub, once"). It replaces `GITHUB_TOKEN`:
       remove that one if it was made
 - [ ] After the webhook: star the repository and see the name on `/live/`
@@ -167,6 +167,18 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-26** Version 2.0.0-beta.4 rebuilt with the new simulator, before anyone
+  had it: its tag moved to the new commit, still a draft.
+- **2026-12-26** GitHub's webhook for stars made on `nate1029/ImpulseV2`: the live
+  screen hears about stars from GitHub itself. A real star with its name has not
+  been seen yet.
+- **2026-12-25** The simulator's buttons and layout reworked: Run and Stop in one
+  place, a panel that folds, nothing on top of the circuit, every button in reach
+  down to 360 px, the board's lettering fixed. Reasons in
+  [chat-mode.md](design/chat-mode.md), "Simulator".
+- **2026-12-25** The faster live screen merged (pull request 4) and seen online:
+  the pages answer, and a call to `/v1/live/github` without GitHub's signature is
+  refused.
 - **2026-12-25** The live screen shows people in about a second, not four to
   twenty, and hears about stars from GitHub itself with their names. The remote
   shows whether GitHub is connected and how to do it. Database file `007`.

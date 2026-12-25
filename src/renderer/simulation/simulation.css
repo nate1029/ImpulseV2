@@ -2,6 +2,8 @@
    Built on the design-system tokens (design-system.css): near-black canvas,
    tonal surfaces, 1px lines, Inter UI and JetBrains Mono for numbers.
    Depot green is reserved for Run / live / success.
+   Shapes follow the chat around it (docs/design/chat-mode.md): keys 3px,
+   inputs and the floating bars 7px, panels and menus 8px.
    ═══════════════════════════════════════════════════════════════════════ */
 
 #simPanel {
@@ -18,6 +20,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  container: sim-stage / inline-size;
   background: var(--ds-sim-canvas);
   font-family: var(--font-ui);
 }
@@ -68,6 +71,9 @@
   user-select: none;
   -webkit-user-drag: none;
   transform-origin: 50% 50%;
+  /* Without these the lettering on a board moves off it at some zoom levels. */
+  text-rendering: geometricPrecision;
+  letter-spacing: normal;
 }
 .sim-part:active { cursor: grabbing; }
 .sim-stage.running .sim-part { cursor: pointer; }
@@ -163,7 +169,6 @@
 /* ── Floating chrome ──────────────────────────────────────────────────── */
 
 .sim-toolbar,
-.sim-hud,
 .sim-zoom,
 .sim-notice {
   position: absolute;
@@ -184,13 +189,13 @@
   max-width: calc(100% - 24px);
   gap: 2px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 7px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .sim-toolbar::-webkit-scrollbar { display: none; }
 
-.sim-tb-group { display: flex; gap: 2px; }
+.sim-tb-group { display: flex; flex: none; gap: 2px; }
 
 .sim-tb-sep {
   width: 1px;
@@ -211,7 +216,7 @@
   min-width: 30px;
   padding: 0 7px;
   border: none;
-  border-radius: 7px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-3);
   font: 510 12.5px var(--font-ui);
@@ -220,7 +225,7 @@
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
-.sim-icon-btn { height: 26px; min-width: 26px; padding: 0 5px; border-radius: 6px; }
+.sim-icon-btn { height: 26px; min-width: 26px; padding: 0 5px; }
 .sim-tb-btn:hover:not(:disabled),
 .sim-icon-btn:hover:not(:disabled) {
   background: var(--ds-hover);
@@ -234,11 +239,13 @@
 .sim-tb-btn .sim-icon,
 .sim-icon-btn .sim-icon { display: inline-flex; }
 
+.sim-tb-btn.go,
+.sim-tb-btn.stop { min-width: 70px; padding: 0 12px 0 8px; }
 .sim-tb-btn.go {
-  min-width: 34px;
   background: var(--ds-go-bg);
   color: var(--ds-go-fg);
 }
+.sim-tb-btn.stop { background: var(--ds-active); color: var(--ds-text); }
 .sim-tb-btn.go:hover:not(:disabled) {
   background: var(--ds-go-bg-hover);
   color: var(--ds-go-fg);
@@ -253,11 +260,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 58px;
   height: 30px;
   padding: 0 8px 0 9px;
   border: 1px solid var(--ds-line);
-  border-radius: 7px;
+  border-radius: 3px;
   background: var(--ds-surface-2);
   color: var(--ds-text);
   font: 510 12.5px var(--font-ui);
@@ -266,22 +274,38 @@
   white-space: nowrap;
 }
 .sim-board-chip:hover { border-color: var(--ds-line-strong); background: var(--ds-surface-3); }
-.sim-board-chip .sim-icon { display: inline-flex; color: var(--ds-text-3); }
+.sim-board-chip .sim-icon { display: inline-flex; flex: none; color: var(--ds-text-3); }
+#simBoardLabel { overflow: hidden; text-overflow: ellipsis; }
 
+/* Examples are for before a run; the debugger's keys need the room of both. */
+.sim-stage.running #simExamplesBtn,
+.sim-stage.debugging :is(#simAddBtn, #simUndoBtn, #simRedoBtn) { display: none; }
+@container sim-stage (max-width: 559px) {
+  #simAddBtn span:last-child,
+  #simExamplesBtn span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #simAddBtn,
+  #simExamplesBtn { padding: 0 7px; }
+}
+@container sim-stage (max-width: 430px) {
+  .sim-tb-btn.go span,
+  .sim-tb-btn.stop span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sim-tb-btn.go,
+  .sim-tb-btn.stop { min-width: 34px; padding: 0 7px; }
+  .sim-tb-sep { margin: 0 1px; }
+}
+
+/* How the run is going: beside the panel's tabs, so nothing lies on the circuit. */
 .sim-hud {
-  left: 12px;
-  bottom: 12px;
-  gap: 12px;
-  height: 32px;
-  padding: 0 6px 0 12px;
-  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font: 500 12px/1 var(--font-mono);
   color: var(--ds-text-3);
 }
 .sim-hud[hidden] { display: none; }
 .sim-hud-item { display: inline-flex; align-items: center; gap: 5px; }
 .sim-hud-item .sim-icon { opacity: 0.6; display: inline-flex; }
-#simTimeLabel { color: var(--ds-text); }
+#simTimeLabel { color: var(--ds-text); font-variant-numeric: tabular-nums; }
 
 .sim-live-dot {
   width: 6px;
@@ -292,14 +316,14 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-signal) 20%, transparent);
   animation: sim-pulse 1.6s ease-in-out infinite;
 }
-.sim-stage.paused .sim-live-dot { background: var(--ds-warn); animation: none; box-shadow: none; }
+.sim-serial-pane.paused .sim-live-dot { background: var(--ds-warn); animation: none; box-shadow: none; }
 
 .sim-zoom {
   right: 12px;
   bottom: 12px;
   gap: 2px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 7px;
 }
 .sim-zoom-label {
   min-width: 46px;
@@ -308,7 +332,7 @@
   background: transparent;
   color: var(--ds-text-2);
   font: 500 11.5px var(--font-mono);
-  border-radius: 6px;
+  border-radius: 3px;
   cursor: pointer;
 }
 .sim-zoom-label:hover { background: var(--ds-hover); color: var(--ds-text); }
@@ -319,7 +343,7 @@
   max-width: min(560px, calc(100% - 24px));
   gap: 10px;
   padding: 7px 6px 7px 12px;
-  border-radius: 10px;
+  border-radius: 7px;
   color: var(--ds-text-2);
   font: 12.5px/1.45 var(--font-ui);
 }
@@ -337,7 +361,7 @@
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--ds-line-strong);
-  border-radius: 7px;
+  border-radius: 3px;
   background: var(--ds-surface-2);
   color: var(--ds-text);
   font: 510 12.5px var(--font-ui);
@@ -365,7 +389,7 @@
   height: 18px;
   padding: 0 4px;
   border: 1px solid var(--ds-line-strong);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--ds-surface-2);
   color: var(--ds-text-3);
   font: 500 10.5px var(--font-mono);
@@ -378,7 +402,7 @@
   min-width: 0;
   padding: 0 8px;
   border: 1px solid var(--ds-line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--ds-canvas);
   color: var(--ds-text);
   font: 12.5px var(--font-ui);
@@ -424,7 +448,7 @@
   flex-direction: column;
   background: var(--ds-surface-1);
   border: 1px solid var(--ds-line-strong);
-  border-radius: 12px;
+  border-radius: 8px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
@@ -451,17 +475,17 @@
   outline: none;
 }
 .sim-picker-input::placeholder { color: var(--ds-text-4); }
-.sim-picker-input:focus,
-.sim-picker-input:focus-visible,
-.sim-gallery-search:focus,
-.sim-gallery-search:focus-visible { outline: none; box-shadow: none; }
+/* The caret and the line under it show the focus; the app's ring would box the text. */
+input.sim-picker-input:focus-visible,
+input.sim-gallery-search:focus-visible { outline: none; box-shadow: none; }
+.sim-picker-head:focus-within { border-bottom-color: var(--ds-text-4); }
 .sim-picker-input::-webkit-search-cancel-button { display: none; }
 
 .sim-picker-body { flex: 1; min-height: 0; display: flex; }
 
 .sim-picker-nav {
   flex: none;
-  width: 152px;
+  width: 172px;
   padding: 8px;
   border-right: 1px solid var(--ds-line);
   overflow-y: auto;
@@ -474,10 +498,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex: none;
   height: 28px;
   padding: 0 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-2);
   font: 13px var(--font-ui);
@@ -524,7 +549,7 @@
   min-width: 0;
   padding: 6px 8px 6px 6px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-2);
   font: 12.5px/1.3 var(--font-ui);
@@ -554,7 +579,7 @@
   position: relative;
   flex: none;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--ds-sim-canvas);
   pointer-events: none;
 }
@@ -596,21 +621,21 @@
 
 /* ── Inspector ────────────────────────────────────────────────────────── */
 
-/* The bar of a selection: one line over the bottom of the canvas. */
+/* The bar of a selection: one line on the row that fit() keeps free under the circuit. */
 .sim-inspector {
   position: absolute;
   z-index: 40;
-  left: 50%;
-  bottom: 56px;
-  transform: translateX(-50%);
-  max-width: calc(100% - 24px);
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 184px);
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 6px 5px 12px;
+  height: 34px;
+  padding: 3px 3px 3px 12px;
   background: var(--ds-surface-1);
   border: 1px solid var(--ds-line);
-  border-radius: 12px;
+  border-radius: 8px;
   box-shadow: var(--ds-floating-shadow);
   overflow: hidden;
   font-family: var(--font-ui);
@@ -620,7 +645,9 @@
 .sim-inspector.open {
   left: auto;
   right: 12px;
-  transform: none;
+  bottom: 56px;
+  height: auto;
+  max-width: calc(100% - 24px);
   flex-direction: column;
   align-items: stretch;
   gap: 0;
@@ -632,6 +659,10 @@
 .sim-inspector .sim-icon-btn { flex: none; }
 .sim-inspector .sim-icon-btn.danger:hover { color: var(--ds-danger); }
 .sim-insp-open { flex: none; margin-left: 2px; }
+@container sim-stage (max-width: 599px) {
+  .sim-inspector:not(.open) { max-width: calc(100% - 24px); }
+  .sim-stage > .sim-zoom:has(~ .sim-inspector:not(.open, [hidden])) { display: none; }
+}
 .sim-inspector:not(.open) .sim-insp-status { min-width: 0; margin: 0 4px 0 0; padding: 4px 8px; }
 .sim-inspector:not(.open) .sim-insp-status[hidden] { display: none; }
 .sim-inspector:not(.open) .sim-insp-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -655,7 +686,7 @@
   gap: 8px;
   margin: 0 14px 6px;
   padding: 7px 10px;
-  border-radius: 7px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--ds-signal) 9%, transparent);
   color: var(--ds-text);
   font: 12px/1.4 var(--font-mono);
@@ -766,10 +797,12 @@
   z-index: 8000;
   min-width: 220px;
   max-width: 340px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 4px;
   background: var(--ds-surface-2);
   border: 1px solid var(--ds-line-strong);
-  border-radius: 10px;
+  border-radius: 8px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   font-family: var(--font-ui);
 }
@@ -781,7 +814,7 @@
   min-height: 30px;
   padding: 5px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-2);
   font: 13px var(--font-ui);
@@ -814,7 +847,7 @@
   padding: 14px 16px;
   background: var(--ds-floating-bg);
   border: 1px solid var(--ds-line);
-  border-radius: 12px;
+  border-radius: 8px;
   box-shadow: var(--ds-floating-shadow);
   backdrop-filter: blur(12px);
 }
@@ -827,7 +860,7 @@
   height: 24px;
   padding: 0 10px;
   border: 1px solid var(--ds-line);
-  border-radius: 9999px;
+  border-radius: 3px;
   background: var(--ds-surface-1);
   color: var(--ds-text-2);
   font: 12px var(--font-ui);
@@ -839,17 +872,17 @@
 
 .sim-toasts {
   position: absolute;
-  z-index: 70;
-  left: 50%;
-  bottom: 60px;
-  transform: translateX(-50%);
+  z-index: 50;
+  left: 12px;
+  bottom: 12px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  width: min(560px, calc(100% - 140px));
+  width: min(560px, calc(100% - 184px));
   pointer-events: none;
 }
+.sim-toasts:has(~ .sim-inspector:not([hidden])) { bottom: 56px; }
 .sim-toast {
   display: flex;
   align-items: flex-start;
@@ -858,7 +891,7 @@
   padding: 8px 12px;
   background: var(--ds-surface-3);
   border: 1px solid var(--ds-line-strong);
-  border-radius: 9px;
+  border-radius: 8px;
   box-shadow: var(--ds-floating-shadow);
   color: var(--ds-text);
   font: 12.5px/1.45 var(--font-ui);
@@ -883,22 +916,38 @@
   border-top: 1px solid var(--ds-line);
 }
 .sim-serial-pane.logic { height: 240px; }
+.sim-serial-pane.folded { height: auto; }
+.sim-serial-pane.folded > :not(.sim-pane-tabs) { display: none; }
+.sim-serial-pane.folded #simSerialClear { display: none; }
+.sim-serial-pane.folded .sim-pane-tab.active { background: transparent; color: var(--ds-text-3); }
+.sim-serial-pane.folded .sim-pane-tabs { border-bottom: none; }
+.sim-fold .sim-icon { transition: transform var(--transition-fast); }
+.sim-serial-pane.folded .sim-fold .sim-icon { transform: rotate(180deg); }
+.sim-serial-pane:not(.running) .sim-serial-inputrow { display: none; }
 
 .sim-pane-tabs {
   display: flex;
+  align-items: center;
   gap: 2px;
-  padding: 5px 8px;
+  height: 36px;
+  flex: none;
+  container: sim-tabs / inline-size;
+  padding: 0 8px;
   border-bottom: 1px solid var(--ds-line);
   background: var(--ds-surface-1);
 }
+.sim-pane-tablist { display: flex; gap: 2px; margin-right: auto; }
+@container sim-tabs (max-width: 559px) { .sim-hud-item:has(#simSpeedLabel) { display: none; } }
+@container sim-tabs (max-width: 459px) { .sim-hud-item { display: none; } }
 .sim-pane-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
+  white-space: nowrap;
+  height: 24px;
   padding: 0 10px;
   border: none;
-  border-radius: 9999px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-3);
   font: 510 12px var(--font-ui);
@@ -929,6 +978,7 @@
   word-break: break-word;
   user-select: text;
 }
+.sim-serial-out:empty::before { content: "What your sketch prints with Serial.print() shows up here."; color: var(--ds-text-4); font-family: var(--font-ui); }
 .sim-sys { color: var(--ds-text-4); font-family: var(--font-ui); font-size: 12px; }
 .sim-sys.success { color: var(--ds-signal); }
 .sim-sys.error { color: var(--ds-danger); }
@@ -950,26 +1000,12 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--ds-line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--ds-canvas);
   color: var(--ds-text);
   font: 12.5px var(--font-ui);
 }
 .sim-serial-inputrow input:focus { outline: none; border-color: var(--ds-line-strong); }
-.sim-serial-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--ds-line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ds-text-3);
-  cursor: pointer;
-}
-.sim-serial-btn:hover { background: var(--ds-hover); color: var(--ds-text); }
-
 .sim-logic-pane,
 .sim-checks-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sim-checks-pane { overflow-y: auto; padding: 6px; gap: 2px; }
@@ -984,7 +1020,7 @@
   gap: 8px;
   padding: 6px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-2);
   font: 12.5px/1.45 var(--font-ui);
@@ -1005,7 +1041,7 @@
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--ds-line);
-  border-radius: var(--radius-sm);
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-2);
   font: 12px var(--font-ui);
@@ -1015,7 +1051,7 @@
 .la-btn.active { background: var(--ds-active); color: var(--ds-text); }
 .la-freeze { margin-left: auto; }
 .la-window { min-width: 54px; text-align: center; font: 12px var(--font-mono); color: var(--ds-text-3); }
-.la-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; background: var(--ds-canvas); }
+.la-body { position: relative; flex: 1; min-height: 0; overflow: hidden auto; background: var(--ds-canvas); }
 .la-canvas { display: block; }
 .la-empty {
   position: absolute;
@@ -1049,7 +1085,7 @@
   flex-direction: column;
   background: var(--ds-surface-1);
   border: 1px solid var(--ds-line-strong);
-  border-radius: 14px;
+  border-radius: 8px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   font-family: var(--font-ui);
@@ -1082,7 +1118,7 @@
   height: 30px;
   padding: 0 10px;
   border: none;
-  border-radius: 7px;
+  border-radius: 3px;
   background: transparent;
   color: var(--ds-text-2);
   font: 13px var(--font-ui);
@@ -1114,7 +1150,7 @@
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--ds-line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--ds-surface-1);
   text-align: left;
   cursor: pointer;
@@ -1133,7 +1169,7 @@
   height: 19px;
   padding: 0 7px;
   border: 1px solid var(--ds-line);
-  border-radius: 9999px;
+  border-radius: 3px;
   color: var(--ds-text-3);
   font: 11.5px var(--font-ui);
 }
@@ -1167,7 +1203,6 @@
 }
 
 @media (max-width: 760px) {
-  .sim-tb-btn.labeled span { display: none; }
   .sim-picker-nav { display: none; }
 }
 

@@ -90,6 +90,19 @@ while people read.
 Everything stops by itself when it leaves the page, and stands still with
 "reduce motion".
 
+## Simulator
+
+Its tokens are the `--ds-*` ones; its shapes are the chat's: keys 3px, floating
+bars and inputs 7px, panels and menus 8px.
+
+| Decision | Role rule | Why |
+|---|---|---|
+| Run and Stop share one place, with their names on them; pause and restart follow Stop | green = Run only | the same pattern as Send and stop in the message box; before, restart was the big green button during a run |
+| Nothing lies on the circuit: time, speed and mute are in the head of the panel below; the bar of a selected part and messages use the row that `fit()` keeps free | only the settings panel may cover a part, and the person opened it | the circuit is what people came to see |
+| The panel below starts folded; it opens when the sketch prints, on a notice and always on an error; folding it by hand is remembered | never open for "Compiling" or "Running" | most small circuits print nothing, and it took a quarter of the height |
+| The view fits itself again when its room changes, until the person pans or zooms | their own view is never touched | |
+| Under 560px the names of Add part and Examples go, under 430px also Run and Stop; no button is ever cut off | container queries on `.sim-stage` | the side panel goes down to 360px |
+
 ## Field lab
 
 `npm run field-lab` writes `docs/design/field-lab.html`: the character field

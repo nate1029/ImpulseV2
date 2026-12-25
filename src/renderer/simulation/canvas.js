@@ -54,6 +54,8 @@ export class CircuitCanvas {
     this.selection = new Set();
     this._ids = new Set();
     this._scale = 1;
+    /** The view is the one zoomFit chose: nobody has moved or zoomed it since. */
+    this.fitted = false;
     this._panX = 40;
     this._panY = 40;
     this._drag = null;
@@ -543,6 +545,7 @@ export class CircuitCanvas {
   }
 
   _applyTransform() {
+    this.fitted = false;
     this.viewport.style.transform = `translate(${this._panX}px, ${this._panY}px) scale(${this._scale})`;
     this.root.style.setProperty('--sim-zoom', String(this._scale));
     this.root.style.backgroundPosition = `${this._panX}px ${this._panY}px`;
@@ -598,6 +601,7 @@ export class CircuitCanvas {
     this._panX = pad.left + (rect.width - pad.left - pad.right - (maxX - minX) * this._scale) / 2 - minX * this._scale;
     this._panY = pad.top + (rect.height - pad.top - pad.bottom - (maxY - minY) * this._scale) / 2 - minY * this._scale;
     this._applyTransform();
+    this.fitted = true;
     return true;
   }
 

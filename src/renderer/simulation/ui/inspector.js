@@ -82,7 +82,7 @@ export class Inspector {
 
   /** The live readout: hidden until the simulation runs and the part has one. */
   _status() {
-    this._statusEl = h('div', { class: 'sim-insp-status', hidden: true }, h('span', { class: 'sim-live-dot' }), h('span', { class: 'sim-insp-status-text' }));
+    this._statusEl = h('div', { class: 'sim-insp-status', hidden: true }, h('span', { class: 'sim-insp-status-text' }));
     return this._statusEl;
   }
 

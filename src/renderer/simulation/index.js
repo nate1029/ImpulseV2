@@ -32,6 +32,7 @@ const SCRATCH_KEY = 'impulse-sim-diagram';
 const DIAGRAM_FILE = 'diagram.json';
 const HISTORY_LIMIT = 100;
 const SERIAL_LIMIT = 200_000;
+const FOLD_KEY = 'impulse-sim-pane-folded';
 const LINE_ENDINGS = { newline: '\n', none: '', cr: '\r', both: '\r\n' };
 
 const sketchFolder = (p) => p.replace(/[/\\][^/\\]+$/, '');
@@ -86,9 +87,17 @@ export class SimulationManager {
       return b;
     };
 
-    this.playBtn = btn('simPlayBtn', 'play', 'Start the simulation', 'go');
-    this.stopBtn = btn('simStopBtn', 'stop', 'Stop the simulation');
+    // One place, two buttons: Run while it stands still, Stop while it runs.
+    this.playBtn = btn('simPlayBtn', 'play', 'Start the simulation', 'labeled go');
+    this.playLabel = h('span', {}, 'Run');
+    this.playBtn.append(this.playLabel);
+    this.stopBtn = btn('simStopBtn', 'stop', 'Stop the simulation', 'labeled stop');
+    this.stopBtn.append(h('span', {}, 'Stop'));
+    // Their name is the word on them.
+    this.playBtn.removeAttribute('aria-label');
+    this.stopBtn.removeAttribute('aria-label');
     this.pauseBtn = btn('simPauseBtn', 'pause', 'Pause');
+    this.restartBtn = btn('simRestartBtn', 'restart', 'Restart the simulation');
     this.continueBtn = btn('simContinueBtn', 'continue', 'Continue (F5)');
     this.stepOverBtn = btn('simStepOverBtn', 'stepOver', 'Step over (F10)');
     this.stepIntoBtn = btn('simStepIntoBtn', 'stepInto', 'Step into (F11)');
@@ -97,6 +106,7 @@ export class SimulationManager {
       this.continueBtn, this.stepOverBtn, this.stepIntoBtn, this.stepOutBtn);
     this.stopBtn.hidden = true;
     this.pauseBtn.hidden = true;
+    this.restartBtn.hidden = true;
     this.boardBtn = h('button', { type: 'button', id: 'simBoardBtn', class: 'sim-board-chip', title: 'Choose the simulated board', 'aria-haspopup': 'menu' },
       icon('chip', 15), h('span', { id: 'simBoardLabel' }, 'Arduino Uno'), icon('chevron', 13));
     this.addBtn = h('button', { type: 'button', id: 'simAddBtn', class: 'sim-tb-btn labeled', title: 'Add a part (A)' }, icon('plus', 16), h('span', {}, 'Add part'));
@@ -106,7 +116,7 @@ export class SimulationManager {
     this.menuBtn = btn('simMenuBtn', 'more', 'More');
 
     const toolbar = h('div', { class: 'sim-toolbar', role: 'toolbar', 'aria-label': 'Simulator' },
-      h('div', { class: 'sim-tb-group' }, this.playBtn, this.pauseBtn, this.stopBtn),
+      h('div', { class: 'sim-tb-group' }, this.playBtn, this.stopBtn, this.pauseBtn, this.restartBtn),
       this.debugGroup,
       h('span', { class: 'sim-tb-sep' }),
       this.boardBtn,
@@ -136,7 +146,7 @@ export class SimulationManager {
     const zoomOut = h('button', { type: 'button', class: 'sim-icon-btn', title: 'Zoom out (−)', 'aria-label': 'Zoom out' }, icon('minus', 14));
     const zoomIn = h('button', { type: 'button', class: 'sim-icon-btn', title: 'Zoom in (+)', 'aria-label': 'Zoom in' }, icon('plus', 14));
     const fit = h('button', { type: 'button', class: 'sim-icon-btn', title: 'Fit the circuit (0)', 'aria-label': 'Fit the circuit' }, icon('fit', 14));
-    const zoom = h('div', { class: 'sim-zoom' }, zoomOut, this.zoomLabel, zoomIn, fit);
+    const zoom = h('div', { class: 'sim-zoom', role: 'group', 'aria-label': 'Zoom' }, zoomOut, this.zoomLabel, zoomIn, fit);
 
     this.notice = h('div', { class: 'sim-notice', hidden: true, role: 'status' });
     this.toasts = h('div', { class: 'sim-toasts', 'aria-live': 'polite' });
@@ -144,7 +154,7 @@ export class SimulationManager {
     // A keyboard-driven widget (arrows move, Delete removes, R rotates).
     this.wrap = h('div', { class: 'sim-canvas-wrap', id: 'simCanvasWrap', tabindex: '0', role: 'application', 'aria-roledescription': 'circuit canvas', 'aria-label': 'Circuit canvas: [ and ] select parts, arrow keys move them, R rotates, Delete removes, A adds a part' });
     this.announcer = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
-    this.stage = h('div', { class: 'sim-stage', id: 'simStage' }, this.wrap, toolbar, this.stats, zoom, this.notice, this.empty, this.toasts, this.announcer);
+    this.stage = h('div', { class: 'sim-stage', id: 'simStage' }, this.wrap, toolbar, zoom, this.notice, this.empty, this.toasts, this.announcer);
 
     // Bottom pane: serial monitor, logic analyzer, circuit checks.
     this.serialOut = h('div', { id: 'simSerialOut', class: 'sim-serial-out', role: 'log', 'aria-label': 'Simulated serial output', tabindex: '0' });
@@ -153,17 +163,23 @@ export class SimulationManager {
       h('option', { value: 'newline' }, 'Newline'), h('option', { value: 'none' }, 'No line ending'), h('option', { value: 'cr' }, 'Carriage return'), h('option', { value: 'both' }, 'Both NL & CR'));
     try { this.lineEnding.value = localStorage.getItem('impulse-sim-line-ending') || 'newline'; } catch { /* default */ }
     this.lineEnding.addEventListener('change', () => { try { localStorage.setItem('impulse-sim-line-ending', this.lineEnding.value); } catch { /* ignore */ } });
-    const clearBtn = h('button', { type: 'button', class: 'sim-serial-btn', id: 'simSerialClear', title: 'Clear the output', 'aria-label': 'Clear the output' }, icon('trash', 14));
-    this.inputRow = h('div', { class: 'sim-serial-inputrow' }, this.serialInput, this.lineEnding, clearBtn);
+    const clearBtn = h('button', { type: 'button', class: 'sim-icon-btn', id: 'simSerialClear', title: 'Clear the output', 'aria-label': 'Clear the output' }, icon('trash', 14));
+    this.clearBtn = clearBtn;
+    this.foldBtn = h('button', { type: 'button', class: 'sim-icon-btn sim-fold', id: 'simFoldBtn', 'aria-controls': 'simSerialPane' }, icon('chevron', 14));
+    this.inputRow = h('div', { class: 'sim-serial-inputrow' }, this.serialInput, this.lineEnding);
     this.logicPane = h('div', { id: 'simLogicPane', class: 'sim-logic-pane', hidden: true });
     this.checksPane = h('div', { id: 'simChecksPane', class: 'sim-checks-pane', hidden: true });
     this.debugPaneEl = h('div', { id: 'simDebugPane', class: 'sim-debug-pane', hidden: true });
-    const tab = (pane, label, active = false) => h('button', { type: 'button', class: `sim-pane-tab${active ? ' active' : ''}`, dataset: { pane }, role: 'tab' }, label);
+    const tab = (pane, label, active = false) => h('button', { type: 'button', class: `sim-pane-tab${active ? ' active' : ''}`, dataset: { pane }, role: 'tab', 'aria-selected': active ? 'true' : 'false' }, label);
     this.checksTab = tab('checks', 'Circuit check');
-    const tabs = h('div', { class: 'sim-pane-tabs', role: 'tablist' }, tab('serial', 'Serial', true), tab('logic', 'Logic analyzer'), this.checksTab);
-    this.pane = h('div', { class: 'sim-serial-pane', id: 'simSerialPane' }, tabs, this.serialOut, this.logicPane, this.checksPane, this.debugPaneEl, this.inputRow);
+    const tabs = h('div', { class: 'sim-pane-tablist', role: 'tablist' }, tab('serial', 'Serial', true), tab('logic', 'Logic analyzer'), this.checksTab);
+    const paneHead = h('div', { class: 'sim-pane-tabs' }, tabs, this.stats, clearBtn, this.foldBtn);
+    this.pane = h('div', { class: 'sim-serial-pane', id: 'simSerialPane' }, paneHead, this.serialOut, this.logicPane, this.checksPane, this.debugPaneEl, this.inputRow);
 
     panel.append(this.stage, this.pane);
+    // Folded until there is something to read, so the circuit gets the room.
+    try { this._foldedByHand = !!localStorage.getItem(FOLD_KEY); } catch { this._foldedByHand = false; }
+    this._foldPane(true);
 
     // Canvas
     this.canvas = new CircuitCanvas(this.wrap, {
@@ -220,9 +236,14 @@ export class SimulationManager {
     });
 
     // Toolbar
-    this.playBtn.addEventListener('click', () => (this.running ? this.restart() : this.run()));
+    this.playBtn.addEventListener('click', () => {
+      if (this.state === 'compiling') return;
+      if (this.running) this.restart();
+      else this.run();
+    });
     this.stopBtn.addEventListener('click', () => this.stop());
     this.pauseBtn.addEventListener('click', () => this.togglePause());
+    this.restartBtn.addEventListener('click', () => this.restart());
     this.continueBtn.addEventListener('click', () => this.debugAction('continue'));
     this.stepOverBtn.addEventListener('click', () => this.debugAction('stepOver'));
     this.stepIntoBtn.addEventListener('click', () => this.debugAction('stepInto'));
@@ -239,7 +260,7 @@ export class SimulationManager {
     this.zoomLabel.addEventListener('click', () => this.fit());
 
     // Bottom pane
-    tabs.querySelectorAll('.sim-pane-tab').forEach(t => t.addEventListener('click', () => this._showPane(t.dataset.pane)));
+    tabs.querySelectorAll('.sim-pane-tab').forEach(t => t.addEventListener('click', () => { this._rememberFold(false); this._showPane(t.dataset.pane); }));
     this.serialInput.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key !== 'Enter') return;
@@ -251,6 +272,14 @@ export class SimulationManager {
       this._blink('ledRX');
     });
     clearBtn.addEventListener('click', () => this._clearSerial());
+    this.foldBtn.addEventListener('click', () => {
+      const fold = !this.pane.classList.contains('folded');
+      this._rememberFold(fold);
+      this._foldPane(fold);
+    });
+    // The room for the circuit changed (panel folded, window resized): fit again,
+    // unless the person has moved or zoomed the view themselves.
+    new ResizeObserver(() => { if (this.canvas.fitted) this.fit(); }).observe(this.stage);
 
     document.addEventListener('pointerdown', (e) => {
       if (this.picker.open && !this.picker.el.contains(e.target) && !this.addBtn.contains(e.target)) this.picker.toggle(false);
@@ -259,8 +288,33 @@ export class SimulationManager {
     this._updateHistoryButtons();
   }
 
+  /** Fold the panel under the canvas down to its tabs, or open it. */
+  _foldPane(fold) {
+    this.pane.classList.toggle('folded', fold);
+    this.foldBtn.title = fold ? 'Open this panel' : 'Fold this panel';
+    this.foldBtn.setAttribute('aria-label', this.foldBtn.title);
+    this.foldBtn.setAttribute('aria-expanded', fold ? 'false' : 'true');
+  }
+
+  /** There is something to read. An error always opens the panel; anything else leaves one folded by hand alone. */
+  _unfold(error = false) {
+    if (!this.pane.classList.contains('folded')) return;
+    if (error) this._showPane('serial');
+    else if (!this._foldedByHand) this._foldPane(false);
+  }
+
+  _rememberFold(byHand) {
+    this._foldedByHand = byHand;
+    try { localStorage.setItem(FOLD_KEY, byHand ? '1' : ''); } catch { /* not remembered */ }
+  }
+
   _showPane(name) {
-    this.pane.querySelectorAll('.sim-pane-tab').forEach(t => t.classList.toggle('active', t.dataset.pane === name));
+    this._foldPane(false);
+    this.pane.querySelectorAll('.sim-pane-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.pane === name);
+      t.setAttribute('aria-selected', t.dataset.pane === name ? 'true' : 'false');
+    });
+    this.clearBtn.hidden = name !== 'serial';
     this.serialOut.hidden = name !== 'serial';
     this.inputRow.hidden = name !== 'serial';
     this.logicPane.hidden = name !== 'logic';
@@ -1154,7 +1208,7 @@ export class SimulationManager {
       const installed = await this._installedLibraries();
       for (const lib of example.libraries) if (!installed.has(lib.toLowerCase())) missing.push(lib);
     }
-    this.toast(`Opened “${example.title}”. Press ▶ to run it.${missing.length ? ` It needs ${missing.join(', ')}, which installs automatically when you run it.` : ''}`, 'success');
+    this.toast(`Opened “${example.title}”. Press Run to start it.${missing.length ? ` It needs ${missing.join(', ')}, which installs automatically when you run it.` : ''}`, 'success');
   }
 
   // ── Empty state and checks ───────────────────────────────────────────────
@@ -1164,7 +1218,7 @@ export class SimulationManager {
     const only = this.canvas.parts.length <= 1 && !this.running && !this.building;
     if (!only) { this.empty.hidden = true; return; }
     if (!this.empty.childElementCount) {
-      const quick = ['blink', 'traffic-light', 'distance-meter', 'neopixel', 'keypad-lock'].map(id => EXAMPLES.find(e => e.id === id)).filter(Boolean);
+      const quick = ['blink', 'traffic-light', 'distance-meter', 'neopixel'].map(id => EXAMPLES.find(e => e.id === id)).filter(Boolean);
       const chips = quick.map((ex) => {
         const b = h('button', { type: 'button', class: 'sim-empty-example', title: ex.summary }, ex.title);
         b.addEventListener('click', () => this.openExample(ex));
@@ -1174,12 +1228,12 @@ export class SimulationManager {
       add.addEventListener('click', () => this.picker.toggle(true));
       const all = h('button', { type: 'button', class: 'sim-btn ghost' }, icon('book', 14), `Browse ${EXAMPLES.length} examples`);
       all.addEventListener('click', () => this.gallery.open());
-      const ai = h('button', { type: 'button', class: 'sim-btn ghost' }, icon('sparkle', 14), 'Build from my code');
+      const ai = h('button', { type: 'button', class: 'sim-btn ghost' }, icon('wire', 14), 'Wire it from my code');
       ai.addEventListener('click', () => this.buildCircuitFromCode());
       this.empty.append(
         h('div', { class: 'sim-empty-card' },
           h('h2', {}, 'Build a circuit'),
-          h('p', {}, 'Add parts, then click one pin and another to wire them. Press ▶ to run your sketch on the simulated board.'),
+          h('p', {}, 'Add parts, then click one pin and another to wire them. Run starts your sketch on the simulated board.'),
           h('div', { class: 'sim-empty-actions' }, add, all, ai),
           h('div', { class: 'sim-empty-try' }, h('span', { class: 'sim-empty-label' }, 'Try:'), chips)));
     }
@@ -1263,7 +1317,8 @@ export class SimulationManager {
       this._setState('idle');
       return;
     }
-    this._systemLine(`Compiling for ${board.label}…`, 'info');
+    // The button says so too; a sketch that prints nothing keeps the panel folded.
+    this._systemLine(`Compiling for ${board.label}…`, 'quiet');
     const result = await this._compile(sketchPath, board);
     if (this.board !== board) { // changed while compiling
       this._setState('idle');
@@ -1274,7 +1329,7 @@ export class SimulationManager {
       return;
     }
     if (!this._load(programOf(result), board)) return;
-    this._systemLine(`Running on ${board.label}.`, 'success');
+    this._systemLine(`Running on ${board.label}.`, 'quiet');
     this.runner.start();
     this._started();
   }
@@ -1283,7 +1338,7 @@ export class SimulationManager {
   async _prepareRun() {
     const sketchPath = window.state?.currentSketch || window.state?.currentFile;
     if (!sketchPath) {
-      this._systemLine('Open or save a sketch first (File › New Sketch), then press ▶ — or open an example.', 'info');
+      this._systemLine('Open or save a sketch first (File › New Sketch), then press Run, or open an example.', 'info');
       this.toast('Save your sketch first, or open an example.', 'info');
       return null;
     }
@@ -1360,7 +1415,7 @@ export class SimulationManager {
     }
     if (this.running) this.stop();
     if (runnerFamily(this.board.id) !== 'avr') {
-      this.toast(`The debugger runs the AVR boards (Uno, Nano, Mega 2560, ATtiny85) for now. Press ▶ to simulate the ${this.board.label}.`, 'info');
+      this.toast(`The debugger runs the AVR boards (Uno, Nano, Mega 2560, ATtiny85) for now. Press Run to simulate the ${this.board.label}.`, 'info');
       return;
     }
     const sketchPath = await this._prepareRun();
@@ -1714,13 +1769,18 @@ export class SimulationManager {
     /** 'idle' | 'compiling' | 'running' | 'paused': what the toolbar shows. */
     this.state = state;
     const running = state === 'running' || state === 'paused';
-    this.playBtn.innerHTML = iconSvg(running ? 'restart' : 'play', running ? 16 : 18);
-    this.playBtn.title = running ? 'Restart the simulation' : 'Start the simulation';
-    this.playBtn.setAttribute('aria-label', this.playBtn.title);
+    const focused = document.activeElement;
+    this.playBtn.hidden = running;
+    this.playLabel.textContent = state === 'compiling' ? 'Building' : 'Run';
     this.playBtn.classList.toggle('compiling', state === 'compiling');
-    this.playBtn.disabled = state === 'compiling';
+    // Not `disabled`: the keyboard would lose its place.
+    this.playBtn.setAttribute('aria-disabled', state === 'compiling' ? 'true' : 'false');
     const debugging = !!this.debug;
     this.stopBtn.hidden = !running;
+    this.restartBtn.hidden = !running || debugging;
+    // The button under the keyboard was swapped for the other one.
+    if (focused === this.playBtn && running) this.stopBtn.focus();
+    else if (focused === this.stopBtn && !running) this.playBtn.focus();
     // Stopped in the debugger, Continue takes the place of Resume.
     this.pauseBtn.hidden = !running || (debugging && state === 'paused');
     this.debugGroup.hidden = !debugging;
@@ -1732,7 +1792,8 @@ export class SimulationManager {
     this.pauseBtn.setAttribute('aria-label', this.pauseBtn.title);
     this.stats.hidden = !running;
     this.stage.classList.toggle('running', running);
-    this.stage.classList.toggle('paused', state === 'paused');
+    this.pane.classList.toggle('running', running);
+    this.pane.classList.toggle('paused', state === 'paused');
   }
 
   _startLoop() {
@@ -1795,6 +1856,7 @@ export class SimulationManager {
   }
 
   _appendRaw(text) {
+    this._unfold();
     const out = this.serialOut;
     const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
     let last = out.lastChild;
@@ -1810,6 +1872,7 @@ export class SimulationManager {
   _systemLine(text, kind = 'info') {
     if (!this.serialOut) return;
     this._flushSerial();
+    if (kind !== 'quiet') this._unfold(kind === 'error');
     const out = this.serialOut;
     const line = h('div', { class: `sim-sys ${kind}` }, text);
     const last = out.lastChild;
@@ -1895,7 +1958,7 @@ export class SimulationManager {
     // The wiring never changes which board is simulated.
     await this.setBoard(board.id, { quiet: true });
     check.warnings.forEach(w => this._systemLine(`AI circuit builder: ${w}`, 'warn'));
-    this._systemLine(`Placed ${check.circuit.parts.length} parts with ${check.circuit.wires.length} wires. Press ▶ to simulate (${mod}Z undoes).`, 'success');
+    this._systemLine(`Placed ${check.circuit.parts.length} parts with ${check.circuit.wires.length} wires. Press Run to simulate (${mod}Z undoes).`, 'success');
     return true;
   }
 

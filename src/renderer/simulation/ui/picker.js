@@ -150,7 +150,7 @@ export class PartPicker {
     if (generic.length && !advice) options.appendChild(this._section('Stand-ins', generic));
     if (similar.length) options.appendChild(this._section('Related parts', similar));
     if (this.opts.onAskAi) {
-      const ai = h('button', { type: 'button', class: 'sim-btn ghost sim-picker-ai' }, icon('sparkle', 14), 'Build the circuit from my code with AI');
+      const ai = h('button', { type: 'button', class: 'sim-btn ghost sim-picker-ai' }, icon('wire', 14), 'Build the circuit from my code with AI');
       ai.addEventListener('click', () => { this.toggle(false); this.opts.onAskAi(q); });
       this.list.appendChild(ai);
     }

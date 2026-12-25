@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.0.0-beta.4] - 2026-12-25
+## [2.0.0-beta.4] - 2026-12-26
 
-A new logo, small animations that show what Impulse is doing, and a chat that scrolls along with the answer.
+A new logo, small animations that show what Impulse is doing, a chat that scrolls along with the answer, and a simulator that is easier to read and use.
 
 **Which file**
 
@@ -30,10 +30,15 @@ The first start on a new computer downloads the Arduino and ESP32 boards by itse
 
 - The chat scrolls along with an answer as it arrives. Scroll yourself and it stays where you are, until you go back to the end or send something.
 - Select all takes the conversation, not the names of the buttons round it.
+- **The lettering on the Arduino in the simulator** was cut off and out of place in laptop-sized windows.
+- **In a narrow simulator every button stays in reach.** The "More" menu used to disappear.
+- The circuit fits itself again when the window or the panel changes size, unless you moved or zoomed it yourself.
+- Messages no longer cover the circuit or the list of parts.
 
 ### Changed
 
 - **One logo.** The app icon, the sidebar, the admin console and the page after signing in now show the same Impulse mark as the website.
+- **The simulator is easier to read and use.** Run says "Run", and Stop takes its place while the circuit runs. The panel with the serial output folds away and opens by itself when the sketch prints something or a build fails, so the circuit gets that room. Time and speed sit in that panel, and the buttons for a selected part no longer lie on the circuit.
 
 ## [2.0.0-beta.3] - 2026-12-25
 

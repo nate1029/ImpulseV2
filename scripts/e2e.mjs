@@ -232,8 +232,12 @@ try {
       await evaluate(`window.impulse.showSimulator(); document.getElementById('simPlayBtn').click()`);
       await waitFor(`window.simManager.running`, 120000, 'the simulation to start');
       await sleep(500);
+      const shown = (id) => `document.getElementById('${id}').offsetParent !== null`;
+      if (!await evaluate(`${shown('simStopBtn')} && !(${shown('simPlayBtn')})`)) throw new Error('Stop did not take the place of Run');
+      if (!await evaluate(`document.getElementById('simSerialPane').classList.contains('folded')`)) throw new Error('the panel opened although the sketch has printed nothing');
       await evaluate(`window.simManager.engine.behaviorOf('btn1').set(true)`);
       await waitFor(`/Pressed/.test(window.simManager.serialOut.textContent) && window.simManager.canvas.getPart('led1').el.value === true`, 5000, '"Pressed" and the LED on');
+      if (!await evaluate(shown('simSerialOut'))) throw new Error('the panel stayed folded although the sketch printed something');
       await evaluate(`window.simManager.engine.behaviorOf('btn1').set(false)`);
       await waitFor(`/Released/.test(window.simManager.serialOut.textContent) && window.simManager.canvas.getPart('led1').el.value === false`, 5000, '"Released" and the LED off');
       await evaluate(`document.getElementById('simStopBtn').click()`);
