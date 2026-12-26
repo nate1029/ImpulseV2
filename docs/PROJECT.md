@@ -172,7 +172,7 @@ Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
   a wall of discs behind it, disc meters, round keys, the website's typeface.
   The pixel letters come from `website/src/lib/pixels.ts`, so the app's build
   needs that file. Style and reasons in [chat-mode.md](design/chat-mode.md).
-- **2026-12-26** The website fits phones (branch `website-phone`, not online yet).
+- **2026-12-26** The website fits phones.
   It scrolled sideways on the privacy page, the live screen and, on phones 320 px
   wide, the home page. The sign now moves above the phone's keyboard while someone
   types, buttons are large enough for a thumb, and the shelf of parts runs at 58
