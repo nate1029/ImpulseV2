@@ -1,6 +1,8 @@
 /* The home page: a flip-dot sign, then flat blocks of blue, white and near-black. */
 body { background: var(--sun); font-size: 18px; }
-.board-sign { --sign-edge: max(clamp(14px, 2.4vw, 34px), var(--notch)); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 100svh; background: var(--coal); color: #fff; }
+/* A fixed height, not a minimum: otherwise the sign's own drawing makes the block taller, it is drawn
+   again a little taller, and so on for ever on phones whose width is not a whole number (411.43px). */
+.board-sign { --sign-edge: max(clamp(14px, 2.4vw, 34px), var(--notch)); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); height: 100svh; min-height: 300px; background: var(--coal); color: #fff; }
 .board-sign header { display: flex; align-items: center; gap: 8px; padding: 14px var(--sign-edge); }
 .name { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; margin-right: auto; color: #fff; font-size: 23px; font-weight: 800; letter-spacing: -0.03em; }
 .name:hover { text-decoration: none; }

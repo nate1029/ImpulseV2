@@ -167,6 +167,10 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-26** The home page's sign grew taller for ever on Android phones whose
+  width is not a whole number (411.43 px): its block had only a minimum height, so
+  each drawing made it a little taller. It now has a fixed height, one screen. The
+  earlier phone check had used whole widths only; use 411.43 px too.
 - **2026-12-26** The website fits phones.
   It scrolled sideways on the privacy page, the live screen and, on phones 320 px
   wide, the home page. The sign now moves above the phone's keyboard while someone
