@@ -27,6 +27,8 @@ export function animate(el: Element, draw: (t: number, dt: number) => void, fps 
 /** Keeps a canvas at its CSS size in device pixels; `then(w, h, dpr)` runs on every change, in CSS px. */
 export function fitCanvas(canvas: HTMLCanvasElement, then: (w: number, h: number, dpr: number) => void, max = 2) {
   const ctx = canvas.getContext('2d')!
+  // Without its style file a canvas is as large as its last drawing, and would double each time.
+  canvas.style.contain = 'size'
   new ResizeObserver(() => {
     const dpr = Math.min(devicePixelRatio || 1, max)
     const w = canvas.clientWidth
