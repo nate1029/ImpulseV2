@@ -90,7 +90,8 @@ function place(ctx: CanvasRenderingContext2D, line: string, size: number): { let
   let gap = 0 // the space it wants after it
   for (const c of units(line)) {
     const m = ctx.measureText(c)
-    if (c === ' ') { gap += m.width; continue }
+    // On small signs a space is hardly wider than the gap between letters: five discs at least.
+    if (c === ' ') { gap += Math.max(5, m.width); continue }
     const left = -m.actualBoundingBoxLeft
     const at = letters.length ? ink + Math.max(1, Math.round(gap + left + size * 0.012)) : 0
     letters.push([c, at - left])

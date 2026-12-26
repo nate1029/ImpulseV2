@@ -17,7 +17,7 @@ function mark(g: Grid, t: number, v = BRIGHT, share = 0.82) {
   g.ink(v, ctx => drawMark(ctx, (g.w - size) / 2, (g.h - size) / 2, size, k > 0 && k < 1 ? easeLap(k) : 0, 40))
 }
 
-const HEADLINE = ['The AI agent\nfor Arduino.', 'The AI\nagent for\nArduino.']
+const HEADLINE = ['A better way\nto build with\nhardware.', 'A better\nway to\nbuild with\nhardware.']
 type Scene = { for: number; rate?: number; say?: string; show?: (g: Grid, t: number) => void }
 const SCENES: Scene[] = [
   { for: 9 },
