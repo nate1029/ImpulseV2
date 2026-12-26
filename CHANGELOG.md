@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The app has the website's look: dots and pixels.** The question on the start screen is a sign of little discs, on a wall of discs that turn over as light drifts across. Credits, memory, downloads and builds are rows of discs, the name in the corner is in pixel letters, and empty panels have a small dot picture. Buttons are round like the discs, and the app, its dialogs and the simulator share the website's typeface and one set of greys. Light and dark, and still with "reduce motion".
+
 ## [2.0.0-beta.4] - 2026-12-26
 
 A new logo, small animations that show what Impulse is doing, a chat that scrolls along with the answer, and a simulator that is easier to read and use.

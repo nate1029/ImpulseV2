@@ -425,8 +425,8 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 |---|---|---|
 | @anthropic-ai/sdk | 0.131.0 | MIT |
 | @babel/runtime | 7.29.7 | MIT |
-| @fontsource-variable/inter | 5.3.0 | OFL-1.1 |
 | @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 |
+| @fontsource-variable/schibsted-grotesk | 5.3.1 | OFL-1.1 |
 | @grpc/grpc-js | 1.14.7 | Apache-2.0 |
 | @grpc/proto-loader | 0.8.1 | Apache-2.0 |
 | @js-sdsl/ordered-map | 4.4.2 | MIT |
@@ -588,12 +588,12 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @fontsource-variable/inter 5.3.0
+### @fontsource-variable/jetbrains-mono 5.3.0
 
-License: OFL-1.1 · https://fontsource.org/fonts/inter
+License: OFL-1.1 · https://fontsource.org/fonts/jetbrains-mono
 
 ```
-Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -688,12 +688,12 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### @fontsource-variable/jetbrains-mono 5.3.0
+### @fontsource-variable/schibsted-grotesk 5.3.1
 
-License: OFL-1.1 · https://fontsource.org/fonts/jetbrains-mono
+License: OFL-1.1 · https://fontsource.org/fonts/schibsted-grotesk
 
 ```
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk) SchibstedGrotesk-Italic[wght].ttf: Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

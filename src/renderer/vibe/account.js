@@ -4,11 +4,11 @@
 // process; this only shows its status.
 
 import { add, avatar, fill, fmtCredits, h, icon, led, toast } from './dom.js';
+import { dotPulse, dotWords } from './dots.js';
 import { ICON } from './icons.js';
 import { closePopover, menu, popover } from './menu.js';
 import { periodNoun, periodWords, refillWhen } from './credits-text.js';
 
-const TRACE = '<svg class="v-trace" viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="M0 20H400M50 0V40M100 0V40M150 0V40M200 0V40M250 0V40M300 0V40M350 0V40"/><path class="wave" d="M0 27H178L186 27L192 7L198 35L203 23L208 27H400"/></svg>';
 
 /** A modal dialog with a focus trap. Returns { body, close }. */
 export function openDialog({ label, wide = false, onClose } = {}) {
@@ -22,7 +22,7 @@ export function openDialog({ label, wide = false, onClose } = {}) {
   const body = h('div', { class: 'v-dialog-body' });
   const dialog = h('div', { class: `v-dialog${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label },
     h('button', { type: 'button', class: 'v-icon-btn v-dialog-close', 'aria-label': 'Close', html: ICON.close, onclick: close }),
-    h('div', { html: TRACE }),
+    dotPulse(),
     body);
   const overlay = h('div', { class: 'v-overlay' }, dialog);
   overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) close(); });
@@ -238,7 +238,7 @@ export function createAccount({ api, onSignedIn }) {
     const renews = refillWhen(c.periodEnd, c.periodHours);
     const body = h('div', { class: 'v-usage' },
       h('div', { class: 'v-usage-top' }, h('span', { class: 'v-label', text: 'Credits left' }), h('span', { class: 'v-label', text: `${c.planName} plan` })),
-      h('div', { class: 'v-usage-num', text: fmtCredits(c.remaining) }),
+      h('div', { class: 'v-usage-num' }, h('span', { class: 'v-sr', text: fmtCredits(c.remaining) }), dotWords(fmtCredits(c.remaining), { bed: false })),
       h('div', { class: 'v-meter', dataset: { level }, role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(c.monthly), 'aria-valuenow': String(Math.max(0, c.planCredits)), 'aria-label': `Plan credits ${c.periodHours ? 'this period' : 'this month'}` },
         h('span', { style: `width:${share * 100}%` })),
       h('dl', {},

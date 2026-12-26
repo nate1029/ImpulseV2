@@ -14,7 +14,7 @@ import 'codemirror/addon/hint/show-hint.css';
 import 'codemirror/addon/dialog/dialog.css';
 
 // --- Fonts (bundled; the app must look right offline) ---
-import '@fontsource-variable/inter';
+import '@fontsource-variable/schibsted-grotesk';
 import '@fontsource-variable/jetbrains-mono';
 
 // --- App CSS ---

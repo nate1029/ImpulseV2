@@ -18,7 +18,9 @@ export default defineConfig({
   server: {
     // Dev server for hot reload during development
     port: 5173,
-    strictPort: true
+    strictPort: true,
+    // The pixel letters come from website/ (vibe/dots.js).
+    fs: { allow: [__dirname] }
   },
   resolve: {
     alias: {

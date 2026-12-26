@@ -6,6 +6,26 @@ from, so later work extends it instead of drifting back to a generic dark
 developer tool. The IDE view keeps its own ledger in
 `src/renderer/design-system.css` (Linear base).
 
+## The dot and pixel style (2026-12-26)
+
+The owner asked for one style across the website, the thinking animation and the
+app: "not just colours; those dot types, pixel". Where this section and an older
+one below disagree, this one holds.
+
+| Decision | Role rule | Why |
+|---|---|---|
+| Discs show every state and amount: LEDs, credits left (16 discs), meters and downloads (one CSS mask cuts any bar into discs), build progress, setup steps | a new indicator is made of discs too; no rings, bars or spinners | the thinking animation already spoke this language |
+| Words in the 5 × 7 pixel letters: the start question, the credits number, the name in the corner | short words and numbers only, always with the same words as real text; never prose or buttons | long text in pixels is hard to read |
+| The start question is a sign on a wall of discs (`disc-field.js`), which replaces the field of firmware hex; light, ripple and calm zone are as the owner chose them | only before the first message | the website's sign |
+| A 16 × 16 dot picture in an empty panel; a dotted heartbeat on sign-in | one per panel | replaces the oscilloscope line |
+| Keys are round (`--r-key`), rows 10px, inputs and cards 14px, menus 16px, windows and the message box 22px | set in `design-system.css`, used by chat, simulator and dialogs | the website's shapes; reverses "pill buttons rejected" and the 3px keys below |
+| Schibsted Grotesk for everything but code and readouts | JetBrains Mono stays for those | the website's typeface |
+| Lit discs are `--v-field-peak`, resting ones `--v-disc`; LEDs have no glow | amber, green and red keep their meaning | flat, like the website; readable in both themes |
+| Small icons stay line icons | pixel pictures only from 64px up | as on the website; pixels blur at 15px |
+
+Built in `dots.js` (letters and pictures as one SVG, coloured by CSS) and
+`motion.js`. The letters are the website's own (`website/src/lib/pixels.ts`).
+
 ## Why earlier screens all looked alike
 
 Every Impulse surface since September was built on one locked reference
@@ -79,6 +99,7 @@ while people read.
 
 | Moment | Motion |
 |---|---|
+| The start question | its columns light up from left to right, once, in under a second |
 | Working | 4 × 4 discs turn over beside the words; a light passes over the words; the step before stands above, faded; a light travels round the message box |
 | An answer arrives | words fade in one by one in the field's blue and dry to the text colour (2 s for a short answer, at most 6 s for a long one); afterwards it is plain text again |
 | Anything new in the chat | the chat scrolls along with it; once the person scrolls it stays where they put it, until they are back at the end or send something |
@@ -92,8 +113,8 @@ Everything stops by itself when it leaves the page, and stands still with
 
 ## Simulator
 
-Its tokens are the `--ds-*` ones; its shapes are the chat's: keys 3px, floating
-bars and inputs 7px, panels and menus 8px.
+Its tokens are the `--ds-*` ones; its shapes are the chat's: round keys and
+floating bars, inputs and cards 14px, panels and menus 16px.
 
 | Decision | Role rule | Why |
 |---|---|---|
@@ -106,9 +127,9 @@ bars and inputs 7px, panels and menus 8px.
 
 ## Field lab
 
-`npm run field-lab` writes `docs/design/field-lab.html`: the character field
+`npm run field-lab` writes `docs/design/field-lab.html`: the disc field
 with its headline and card mock-up and a slider for every parameter in
-`FIELD_DEFAULTS` (`src/renderer/vibe/char-field.js`), plus colour pickers,
+`FIELD_DEFAULTS` (`src/renderer/vibe/disc-field.js`), plus colour pickers,
 "3 clicks" for overlapping ripples, and a Settings box to copy. Open the file
 in a browser (no server needed), tune, then paste the settings over
 `FIELD_DEFAULTS` and the colours into `--v-field-*` in `vibe.css`. Regenerate

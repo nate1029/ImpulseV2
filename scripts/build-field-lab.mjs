@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds docs/design/field-lab.html: the chat-mode character field with a
+// Builds docs/design/field-lab.html: the chat-mode disc field with a
 // slider for every parameter, as one self-contained page (the field module
 // and the JetBrains Mono font are embedded), so the look can be tuned in a
 // browser and the chosen numbers copied into FIELD_DEFAULTS.
@@ -11,10 +11,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const moduleSource = fs.readFileSync(path.join(root, 'src/renderer/vibe/char-field.js'), 'utf8')
+const moduleSource = fs.readFileSync(path.join(root, 'src/renderer/vibe/disc-field.js'), 'utf8')
   .replace(/^export (const|class) /gm, '$1 ');
-const font = fs.readFileSync(path.join(root, 'cloud/public/assets/fonts/jetbrains-mono.woff2')).toString('base64');
-const inter = fs.readFileSync(path.join(root, 'cloud/public/assets/fonts/inter.woff2')).toString('base64');
+const font = fs.readFileSync(path.join(root, 'node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')).toString('base64');
+const sans = fs.readFileSync(path.join(root, 'node_modules/@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2')).toString('base64');
 
 // Slider schema: [param, label, min, max, step, what it does]
 const SCHEMA = [
@@ -37,12 +37,12 @@ const SCHEMA = [
     ['rippleFront', 'Front glow', 0, 3, 0.05, 'brightness of the front'],
     ['rippleTailGlow', 'Tail glow', 0, 3, 0.05, 'brightness of the tail'],
     ['rippleCoverage', 'Coverage', 0, 1, 0.02, '0 = a few sparse swaths, 1 = the whole ring'],
-    ['rippleGrain', 'Grain', 0, 1, 0.02, '0 = even, 1 = every character its own brightness'],
+    ['rippleGrain', 'Grain', 0, 1, 0.02, '0 = even, 1 = every disc its own brightness'],
     ['rippleCalm', 'Behind text', 0, 1, 0.05, 'how much of a ripple shows behind the headline and cards'],
   ]],
   ['Resting field', [
-    ['baseAlpha', 'Dark characters', 0, 0.3, 0.005, 'how visible unlit characters are'],
-    ['litAlpha', 'Lit characters', 0, 1, 0.01, 'how bright a fully lit character gets'],
+    ['baseAlpha', 'Dark discs', 0, 0.3, 0.005, 'how visible the dark discs are'],
+    ['litAlpha', 'Lit discs', 0, 1, 0.01, 'how bright a fully lit disc gets'],
     ['ambient', 'Drifting light', 0, 2, 0.05, 'the slow light that wanders the field (0 = none)'],
     ['ambientSpeed', 'Drift speed', 0, 4, 0.1, 'how fast it wanders'],
     ['calm', 'Behind text', 0, 1, 0.05, 'how much of the drifting light shows behind the headline and cards'],
@@ -61,12 +61,12 @@ const html = `<!doctype html>
 <title>Impulse field lab</title>
 <style>
 @font-face { font-family: 'JetBrains Mono Variable'; src: url(data:font/woff2;base64,${font}) format('woff2'); font-weight: 100 800; }
-@font-face { font-family: 'Inter Variable'; src: url(data:font/woff2;base64,${inter}) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Schibsted Grotesk Variable'; src: url(data:font/woff2;base64,${sans}) format('woff2'); font-weight: 400 900; }
 :root {
   --v-canvas: #0c0c0d; --v-panel: #121213; --v-raised: #18181a; --v-raised-2: #1f1f22; --v-line: #26262a; --v-line-strong: #34343a;
   --v-text: #eeeef2; --v-text-2: #b4b4b8; --v-text-3: #8a8a90; --v-white: #fff; --v-trace: #5b8fc9; --v-focus: #70b8ff;
   --v-field-base: 150, 162, 178; --v-field-lit: 64, 124, 204; --v-field-peak: 150, 198, 246;
-  --v-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace; --v-sans: 'Inter Variable', -apple-system, system-ui, sans-serif;
+  --v-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace; --v-sans: 'Schibsted Grotesk Variable', -apple-system, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--v-canvas); color: var(--v-text); font: 400 13px/1.45 var(--v-sans); -webkit-font-smoothing: antialiased; }
@@ -144,7 +144,7 @@ textarea { width: 100%; height: 190px; resize: vertical; border-radius: 6px; bor
     <fieldset>
       <legend>Settings</legend>
       <textarea id="json" readonly spellcheck="false"></textarea>
-      <p class="note">Paste these over FIELD_DEFAULTS in src/renderer/vibe/char-field.js (colours go to --v-field-* in vibe.css).</p>
+      <p class="note">Paste these over FIELD_DEFAULTS in src/renderer/vibe/disc-field.js (colours go to --v-field-* in vibe.css).</p>
     </fieldset>
   </aside>
 </div>
@@ -154,7 +154,7 @@ ${moduleSource}
 const SCHEMA = ${JSON.stringify(SCHEMA)};
 const canvas = document.getElementById('field');
 const stage = document.getElementById('stage');
-const field = new CharField(canvas);
+const field = new DiscField(canvas);
 const colors = { base: '#96a2b2', lit: '#407ccc', peak: '#96c6f6' };
 const outputs = {};
 const json = document.getElementById('json');

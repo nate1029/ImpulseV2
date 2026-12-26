@@ -1,21 +1,20 @@
-// The empty-state background: a field of firmware hex (Intel HEX records,
-// what gets flashed to a board) lit by slowly drifting light, with a signal
-// pulse sweeping across now and then, and a ripple of glow that runs out from
-// wherever you click. It only runs before the first message.
+// The empty-state background: a wall of small discs, like the website's sign.
+// Slowly drifting light turns them over, a signal pulse sweeps across now and
+// then, and a ripple of light runs out from wherever you click. It only runs
+// before the first message.
 //
 // WebGL2, two passes so it stays cheap at full resolution: pass 1 works out
-// each character cell's brightness and glyph into a small texture (one texel
-// per cell); pass 2 draws every pixel from that texture and a glyph atlas.
-// 30 fps, paused while the window is hidden, one still frame under reduced
-// motion, and a one-off 2D drawing where WebGL2 isn't available.
+// each disc's light into a small texture (one texel per disc); pass 2 draws
+// every pixel from that texture. 30 fps, paused while the window is hidden, one
+// still frame under reduced motion, and a one-off 2D drawing where WebGL2
+// isn't available.
 //
 // Every number that shapes the look is a parameter (FIELD_DEFAULTS), so the
 // same code runs in docs/design/field-lab.html with sliders; what is chosen
 // there becomes the defaults here.
 
-const GLYPHS = '0123456789ABCDEF:';
-const FONT_PX = 12.5;
-const LINE_PX = 15;
+/** From one disc to the next, in CSS pixels. */
+const PITCH = 9;
 const FRAME_MS = 1000 / 30;
 /** Ripples drawn at once (the oldest goes when there are more). */
 const MAX_RIPPLES = 8;
@@ -26,8 +25,8 @@ const MAX_RIPPLES = 8;
  */
 export const FIELD_DEFAULTS = Object.freeze({
   // Resting field
-  baseAlpha: 0.035,       // how visible unlit characters are
-  litAlpha: 0.5,          // how bright a fully lit character gets
+  baseAlpha: 0.06,        // how visible the dark discs are
+  litAlpha: 0.5,          // how bright a fully lit disc gets
   ambient: 0.5,           // the drifting light's strength (0 = none)
   ambientSpeed: 1,        // how fast it drifts
   sweepEvery: 16,         // seconds between signal sweeps (0 = none)
@@ -48,7 +47,7 @@ export const FIELD_DEFAULTS = Object.freeze({
   rippleFront: 1,         // brightness of the front
   rippleTailGlow: 0.55,   // brightness of the tail
   rippleCoverage: 0.5,    // 0 = a few sparse swaths, 1 = the whole ring lights
-  rippleGrain: 0.3,       // 0 = even, 1 = every character its own brightness
+  rippleGrain: 0.3,       // 0 = even, 1 = every disc its own brightness
   rippleFadeStart: 1.3,   // seconds until it starts to dissolve
   rippleFadeEnd: 2.8,     // seconds until it is gone
   rippleCalm: 0.6,        // how much of a ripple shows behind the headline and cards
@@ -58,7 +57,7 @@ const VERT = `#version 300 es
 in vec2 a_pos;
 void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }`;
 
-// Pass 1: one fragment per cell. R = brightness, G = glyph, B = 1 when the cell has a glyph.
+// Pass 1: one fragment per cell. R = brightness, G = when this disc turns, compared with its neighbours.
 const FIELD_FRAG = `#version 300 es
 precision highp float;
 uniform vec2 u_res;
@@ -96,17 +95,6 @@ float fbm(vec3 p) {
 void main() {
   vec2 cell = floor(gl_FragCoord.xy);
   vec2 c = (cell + 0.5) * u_cell;
-
-  // Intel HEX: ':' + 42 hex digits, a gap, the next record; rows start at random offsets.
-  float pos = mod(cell.x + floor(h21(vec2(cell.y, 7.0)) * 44.0), 44.0);
-  float visible = pos > 42.5 ? 0.0 : 1.0;
-  float glyph = 16.0;
-  if (pos > 0.5) {
-    float s1 = h21(cell + 0.37);
-    float s2 = h21(cell + 1.91);
-    float k = floor(u_time * (0.35 + 0.8 * s1) + s2 * 13.0);
-    glyph = floor(h21(cell + vec2(17.0, 29.0) * k) * 16.0);
-  }
 
   // Drifting light: two soft lights wander the field on slow Lissajous paths,
   // and domain-warped noise breaks what they light into swaths.
@@ -147,8 +135,8 @@ void main() {
   float calm = smoothstep(0.78, 1.3, length(fd));
   b *= mix(u_calm, 1.0, calm);
 
-  // Click ripples: a ring of lit characters runs out from the click, grainy
-  // character by character, with a glow that trails behind the front and
+  // Click ripples: a ring of lit discs runs out from the click, grainy
+  // disc by disc, with a glow that trails behind the front and
   // keeps flowing for a few seconds before it dissolves. Each ripple keeps
   // its own seed, so its swaths never jump when another one ends.
   float grain = 1.0 - u_rGrain + 2.0 * u_rGrain * h21(cell + 5.7);
@@ -181,15 +169,14 @@ void main() {
   // Ripples pass behind the text dimmed, not hidden.
   b = max(b, rb * grain * mix(u_rCalm, 1.0, calm));
 
-  o = vec4(clamp(b, 0.0, 1.0), (glyph + 0.5) / 32.0, visible, 1.0);
+  o = vec4(clamp(b, 0.0, 1.0), h21(cell + 0.37), 0.0, 1.0);
 }`;
 
-// Pass 2: every pixel, from the cell texture and the glyph atlas.
+// Pass 2: every pixel, from the cell texture.
 const DRAW_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_field;
-uniform sampler2D u_atlas;
-uniform vec2 u_cellPx;
+uniform float u_cellPx;
 uniform vec3 u_base;
 uniform vec3 u_lit;
 uniform vec3 u_peak;
@@ -198,18 +185,17 @@ uniform float u_litAlpha;
 out vec4 o;
 
 void main() {
-  ivec2 px = ivec2(gl_FragCoord.xy);
-  ivec2 cpx = ivec2(u_cellPx);
-  ivec2 cell = px / cpx;
-  ivec2 local = px - cell * cpx;
-  vec4 f = texelFetch(u_field, cell, 0);
-  if (f.b < 0.5) { o = vec4(0.0); return; }
-  int glyph = int(floor(f.g * 32.0));
-  float a = texelFetch(u_atlas, ivec2(glyph * cpx.x + local.x, cpx.y - 1 - local.y), 0).a;
+  vec2 at = gl_FragCoord.xy / u_cellPx;
+  vec4 f = texelFetch(u_field, ivec2(at), 0);
   float b = f.r;
-  vec3 color = mix(u_base, u_lit, smoothstep(0.0, 0.3, b));
-  color = mix(color, u_peak, smoothstep(0.82, 1.0, b));
-  float alpha = a * (u_baseAlpha + u_litAlpha * b);
+  // Light turns a disc over on its axle; halfway it is seen from its edge.
+  float turn = smoothstep(0.08, 0.26, b + 0.1 * (f.g - 0.5));
+  vec2 p = fract(at) - 0.5;
+  p = vec2(p.x + p.y, p.y - p.x) * 0.7071;
+  p.y /= max(abs(cos(turn * 3.14159)), 0.12);
+  float a = clamp((0.36 - length(p)) * u_cellPx + 0.5, 0.0, 1.0);
+  vec3 color = turn < 0.5 ? u_base : mix(u_lit, u_peak, smoothstep(0.5, 1.0, b));
+  float alpha = a * (u_baseAlpha + (turn < 0.5 ? 0.0 : u_litAlpha * max(b, 0.35)));
   o = vec4(color * alpha, alpha);
 }`;
 
@@ -259,7 +245,7 @@ export const rgb = (value, fallback) => {
   return parts.length === 3 && parts.every((v) => Number.isFinite(v)) ? parts : fallback;
 };
 
-export class CharField {
+export class DiscField {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {Partial<typeof FIELD_DEFAULTS> & { colors?: { base?: string, lit?: string, peak?: string } }} [params]
@@ -304,7 +290,6 @@ export class CharField {
   }
 
   async init() {
-    await document.fonts?.load?.(`400 ${FONT_PX}px "JetBrains Mono Variable"`).catch(() => {});
     const gl = this.canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
     if (!gl) {
       this.gl = null;
@@ -330,7 +315,6 @@ export class CharField {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.fieldTex = gl.createTexture();
-    this.atlasTex = gl.createTexture();
     this.fbo = gl.createFramebuffer();
     this.colors();
     this.resize();
@@ -366,10 +350,10 @@ export class CharField {
     }
     if (!this.gl || !sizeChanged) return;
     this.dpr = dpr;
-    this.buildAtlas(dpr);
+    this.cellPx = Math.round(PITCH * dpr);
     const gl = this.gl;
-    this.cols = Math.ceil(w / this.cellPx[0]);
-    this.rows = Math.ceil(h / this.cellPx[1]);
+    this.cols = Math.ceil(w / this.cellPx);
+    this.rows = Math.ceil(h / this.cellPx);
     gl.bindTexture(gl.TEXTURE_2D, this.fieldTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.cols, this.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -378,30 +362,6 @@ export class CharField {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fieldTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (!this.running) this.frame(performance.now(), true);
-  }
-
-  buildAtlas(dpr) {
-    const measure = document.createElement('canvas').getContext('2d');
-    measure.font = `400 ${FONT_PX}px "JetBrains Mono Variable", ui-monospace, monospace`;
-    const advance = measure.measureText('0').width || FONT_PX * 0.6;
-    const cw = Math.max(4, Math.round(advance * dpr));
-    const ch = Math.max(8, Math.round(LINE_PX * dpr));
-    this.cellPx = [cw, ch];
-    const atlas = document.createElement('canvas');
-    atlas.width = cw * GLYPHS.length;
-    atlas.height = ch;
-    const ctx = atlas.getContext('2d');
-    ctx.font = `400 ${FONT_PX * dpr}px "JetBrains Mono Variable", ui-monospace, monospace`;
-    ctx.fillStyle = '#fff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    [...GLYPHS].forEach((g, i) => ctx.fillText(g, i * cw + cw / 2, ch / 2 + dpr * 0.5));
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   }
 
   /** The area to keep calm (the headline and cards), in CSS pixels relative to the canvas. */
@@ -430,7 +390,6 @@ export class CharField {
     const dpr = this.dpr || 1;
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const [cw, ch] = this.cellPx;
     const P = this.params;
 
     gl.bindVertexArray(this.vao);
@@ -439,7 +398,7 @@ export class CharField {
     const f = this.fieldProg;
     gl.useProgram(f.p);
     gl.uniform2f(f.u.u_res, w, h);
-    gl.uniform2f(f.u.u_cell, cw, ch);
+    gl.uniform2f(f.u.u_cell, this.cellPx, this.cellPx);
     gl.uniform1f(f.u.u_time, t);
     gl.uniform1f(f.u.u_dpr, dpr);
     for (const [key, name] of Object.entries(UNIFORM_OF)) gl.uniform1f(f.u[name], Number(P[key]) || 0);
@@ -471,10 +430,7 @@ export class CharField {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.fieldTex);
     gl.uniform1i(d.u.u_field, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
-    gl.uniform1i(d.u.u_atlas, 1);
-    gl.uniform2f(d.u.u_cellPx, cw, ch);
+    gl.uniform1f(d.u.u_cellPx, this.cellPx);
     const pal = this.palette;
     gl.uniform3fv(d.u.u_base, pal.base);
     gl.uniform3fv(d.u.u_lit, pal.lit);
@@ -532,22 +488,16 @@ export class CharField {
     const w = this.canvas.width;
     const h = this.canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.font = `400 ${FONT_PX * dpr}px "JetBrains Mono Variable", ui-monospace, monospace`;
-    ctx.textBaseline = 'top';
-    const cw = (ctx.measureText('0').width || FONT_PX * 0.6 * dpr);
-    const ch = LINE_PX * dpr;
+    const step = PITCH * dpr;
     const pal = this.palette || { base: [0.59, 0.64, 0.7], lit: [0.3, 0.5, 0.73] };
     const toCss = (c, a) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${a})`;
-    let seed = 7;
-    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let y = 0, row = 0; y < h; y += ch, row++) {
-      for (let x = 0, col = 0; x < w; x += cw, col++) {
-        const pos = (col + row * 13) % 44;
-        if (pos === 43) continue;
-        const g = pos === 0 ? ':' : GLYPHS[Math.floor(rand() * 16)];
-        const glow = Math.max(0, Math.sin(x / (w * 0.21) + row * 0.07) * Math.cos(y / (h * 0.33)) - 0.35);
+    for (let y = step / 2; y < h; y += step) {
+      for (let x = step / 2; x < w; x += step) {
+        const glow = Math.max(0, Math.sin(x / (w * 0.21) + y * 0.004) * Math.cos(y / (h * 0.33)) - 0.35);
         ctx.fillStyle = glow > 0 ? toCss(pal.lit, Math.min(0.5, 0.08 + glow)) : toCss(pal.base, 0.07);
-        ctx.fillText(g, x, y);
+        ctx.beginPath();
+        ctx.arc(x, y, step * 0.36, 0, 7);
+        ctx.fill();
       }
     }
   }

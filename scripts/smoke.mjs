@@ -86,6 +86,8 @@ try {
   // panel's three tabs.
   const esc = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); !document.querySelector('.v-pop, .v-overlay')`;
   const chatSteps = [
+    // The headline is there as text and as discs.
+    [`(() => { const h = document.querySelector('.v-empty-head h1'); return h.textContent === 'What should your board do?' && h.querySelectorAll('.wide .on').length > 80; })()`, true],
     [`!document.querySelector('.v-empty').hidden && document.querySelectorAll('.v-launch-row').length >= 3 && !!document.querySelector('.v-field')`, true],
     [`document.querySelectorAll('.v-composer .v-switch button').length`, 2],
     [`document.querySelector('.v-icon-btn[aria-label="Add to your project"]').click(); !!document.querySelector('.v-pop [role=menu]')`, true],

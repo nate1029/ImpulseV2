@@ -3,6 +3,7 @@
 // document, so edits show in both) and the project's files.
 
 import { fill, h, icon, led, SHOW_IN_FOLDER, toast } from './dom.js';
+import { dotPicture } from './dots.js';
 import { ICON } from './icons.js';
 import { askText, confirmAsk } from './ask.js';
 
@@ -36,7 +37,7 @@ export function createBench({ host, impulse, onChange }) {
   const plotBtn = h('button', { type: 'button', class: 'v-btn', 'aria-pressed': 'false', title: 'Draw the numbers the board prints', text: 'Plot' });
   const clearBtn = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Clear the output', title: 'Clear the output', html: ICON.trash });
   const out = h('div', { class: 'v-serial-out', role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Serial output' });
-  const empty = h('div', { class: 'v-serial-empty', text: 'Connect a board to see what it prints. Lines from the simulator show here too while it runs.' });
+  const empty = h('div', { class: 'v-serial-empty' }, dotPicture('plug'), 'Connect a board to see what it prints. Lines from the simulator show here too while it runs.');
   const sendInput = h('input', { type: 'text', placeholder: 'Send to the board…', 'aria-label': 'Send to the board', spellcheck: 'false' });
   const sendForm = h('form', { class: 'v-serial-send' }, sendInput, h('button', { type: 'submit', class: 'v-btn', text: 'Send' }));
   let atBottom = true;
@@ -117,7 +118,7 @@ export function createBench({ host, impulse, onChange }) {
   // ── Code ───────────────────────────────────────────────────────────────
   const codeName = h('span', { text: '' });
   const codeSlot = h('div', { class: 'v-code-slot' });
-  const codeEmpty = h('div', { class: 'v-code-empty', text: 'No code yet. Ask Impulse to build something and the sketch shows up here.' });
+  const codeEmpty = h('div', { class: 'v-code-empty' }, dotPicture('say'), 'No code yet. Ask Impulse to build something and the sketch shows up here.');
   const codePane = h('div', { class: 'v-pane', id: 'vPane-code', role: 'tabpanel', 'aria-labelledby': 'vTab-code', hidden: true },
     h('div', { class: 'v-code-head' }, icon(ICON.file), codeName), codeEmpty, codeSlot);
 
@@ -134,7 +135,7 @@ export function createBench({ host, impulse, onChange }) {
   // The project's files, with the things every editor has: open, rename, add,
   // delete (to the Trash).
   const fileList = h('div', { class: 'v-files' });
-  const filesEmpty = h('div', { class: 'v-code-empty', text: 'No project yet. Ask Impulse to build something and its files show up here.' });
+  const filesEmpty = h('div', { class: 'v-code-empty' }, dotPicture('say'), 'No project yet. Ask Impulse to build something and its files show up here.');
   const newFileBtn = h('button', { type: 'button', class: 'v-btn', 'aria-label': 'New file' }, icon(ICON.plus), 'New file');
   const revealBtn = h('button', { type: 'button', class: 'v-btn ghost', text: SHOW_IN_FOLDER });
   const filesPane = h('div', { class: 'v-pane', id: 'vPane-files', role: 'tabpanel', 'aria-labelledby': 'vTab-files', hidden: true },

@@ -138,7 +138,9 @@ try {
     // audit can land mid-animation and report a contrast failure that is not
     // there. Let finite animations finish first (the LED pulses never do).
     await evaluate(`Promise.all(document.getAnimations().filter(a => a.effect?.getTiming?.().iterations !== Infinity).map(a => a.finished.catch(() => {})))`);
-    const found = await evaluate(`axe.run({ exclude: [['.CodeMirror-scroll']] }, { resultTypes: ['violations'] })
+    // The rolling ideas start a new move on their own clock, also during the audit;
+    // they have the colour of the hint below the box, which is checked.
+    const found = await evaluate(`axe.run({ exclude: [['.CodeMirror-scroll'], ['.v-ideas']] }, { resultTypes: ['violations'] })
       .then(r => r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
       .map(v => v.id + ' (' + v.nodes.length + '): ' + v.nodes.slice(0, 2).map(n => n.target.join(' ')).join(', ')))`);
     if (found.length) throw new Error(`accessibility issues on ${label}: ${found.join('; ')}`);
@@ -403,8 +405,9 @@ try {
     await ask('And more');
     await sleep(600);
     await wheel(-400);
-    await sleep(400);
-    const stayed = await evaluate(`${s}.scrollTop`);
+    // The wheel scrolls smoothly: wait until it has come to rest.
+    let stayed = -1;
+    for (let now = await evaluate(`${s}.scrollTop`); now !== stayed; now = await evaluate(`${s}.scrollTop`)) { stayed = now; await sleep(400); }
     await waitFor(`!document.querySelector('.v-ink')`, 12000, 'the whole answer');
     if (Math.abs(await evaluate(`${s}.scrollTop`) - stayed) > 2) throw new Error('moved although the person had scrolled');
     // Back at the end, it follows again; and so it does after sending.

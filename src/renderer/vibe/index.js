@@ -6,7 +6,8 @@
 // serial monitor, the code and the files.
 
 import './vibe.css';
-import { CharField } from './char-field.js';
+import { DiscField } from './disc-field.js';
+import { dotLevel, dotWords } from './dots.js';
 import { createChats, projectNameFrom } from './chats.js';
 import { createAccount } from './account.js';
 import { openLibraries } from './libraries.js';
@@ -46,7 +47,7 @@ const meButton = h('button', { type: 'button', class: 'v-me', 'aria-haspopup': '
 const settingsButton = h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Settings', title: 'Settings', html: ICON.settings, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
 const side = h('aside', { class: 'v-side', 'aria-label': 'Chats and projects' },
   h('div', { class: 'v-side-head' },
-    h('span', { class: 'v-brand' }, icon(ICON.mark), h('span', { class: 'v-label', text: 'Impulse' })),
+    h('span', { class: 'v-brand' }, icon(ICON.mark), h('span', { class: 'v-sr', text: 'Impulse' }), dotWords('Impulse', { bed: false, cls: 'brand' })),
     h('button', { type: 'button', class: 'v-icon-btn', 'aria-label': 'Hide the sidebar', title: 'Hide the sidebar', html: ICON.sidebar, onclick: () => setSide(false) })),
   h('div', { class: 'v-side-actions' },
     h('button', { type: 'button', class: 'v-side-action primary', onclick: () => newChat() }, icon(ICON.plus), 'New chat', h('span', { class: 'v-kbd', text: `${MOD}N` })),
@@ -124,7 +125,7 @@ const account = createAccount({
   },
 });
 let bench = null;
-let charField = null;
+let discField = null;
 let busy = false;
 let mode = 'build';
 let pending = null;
@@ -166,6 +167,10 @@ function onBenchChange(tab) {
 
 /* ═════════════════════════════ empty state ══════════════════════════════ */
 
+// On one line where there is room, on two beside the side panel (vibe.css shows one of them).
+const HEADLINE = 'What should your board do?';
+const headline = h('h1', {}, h('span', { class: 'v-sr', text: HEADLINE }), dotWords(HEADLINE, { cls: 'wide' }), dotWords(HEADLINE, { columns: 100, cls: 'narrow' }));
+
 function renderEmpty() {
   const recent = chats.list.filter((c) => c.id !== chats.current.id).slice(0, 3);
   const rows = [];
@@ -187,7 +192,7 @@ function renderEmpty() {
   }
   fill(emptyState, 
     h('div', { class: 'v-empty-head' },
-      h('h1', { text: 'What should your board do?' }),
+      headline,
       h('p', { text: 'Describe it. Impulse writes the sketch, wires the circuit, runs it in the simulator and fixes what breaks.' })),
     h('div', { class: 'v-launch' }, rows));
   requestAnimationFrame(updateFieldFocus);
@@ -200,9 +205,9 @@ function useStarter(text) {
   input.setSelectionRange(text.length, text.length);
 }
 
-/** The character field stays calm behind the headline and cards. */
+/** The disc field stays calm behind the headline and cards. */
 function updateFieldFocus() {
-  if (!charField) return;
+  if (!discField) return;
   const canvas = field.getBoundingClientRect();
   const head = emptyState.querySelector('.v-empty-head');
   const card = emptyState.querySelector('.v-launch');
@@ -213,7 +218,7 @@ function updateFieldFocus() {
   const right = Math.max(a.right, b.right);
   const topY = a.top;
   const bottom = b.bottom;
-  charField.setFocus({
+  discField.setFocus({
     x: (left + right) / 2 - canvas.left,
     y: (topY + bottom) / 2 - canvas.top,
     rx: (right - left) / 2 + 40,
@@ -224,10 +229,10 @@ function updateFieldFocus() {
 /** The field greets an empty chat with one ripple from behind the headline. */
 function greet() {
   setTimeout(() => {
-    if (!charField || emptyState.hidden) return;
+    if (!discField || emptyState.hidden) return;
     const canvas = field.getBoundingClientRect();
     const head = emptyState.querySelector('.v-empty-head')?.getBoundingClientRect();
-    charField.ripple(canvas.width / 2, head ? head.top + head.height / 2 - canvas.top : canvas.height * 0.4);
+    discField.ripple(canvas.width / 2, head ? head.top + head.height / 2 - canvas.top : canvas.height * 0.4);
   }, 450);
 }
 
@@ -235,17 +240,17 @@ function setEmpty(isEmpty) {
   emptyState.hidden = !isEmpty;
   thread.hidden = isEmpty;
   showIdeas();
-  if (!charField) return;
+  if (!discField) return;
   if (isEmpty) {
     field.removeAttribute('data-leaving');
-    charField.restart();
+    discField.restart();
     requestAnimationFrame(() => field.setAttribute('data-on', ''));
     greet();
   } else if (field.hasAttribute('data-on')) {
     // The field only greets an empty chat: fade it out and stop it.
     field.setAttribute('data-leaving', '');
     field.removeAttribute('data-on');
-    setTimeout(() => { if (!emptyState.hidden) return; charField.stop(); }, 360);
+    setTimeout(() => { if (!emptyState.hidden) return; discField.stop(); }, 360);
   }
 }
 
@@ -1015,14 +1020,8 @@ function renderCredits() {
   const total = Math.max(1, c.monthly + Math.max(0, c.bonusCredits));
   const share = Math.max(0, Math.min(1, c.remaining / total));
   const level = c.remaining < MIN_CREDITS ? 'empty' : c.remaining < Math.max(10, c.monthly * 0.15) ? 'low' : '';
-  const r = 6;
-  const len = 2 * Math.PI * r;
-  const ring = h('span', {
-    html: `<svg class="v-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="track" cx="8" cy="8" r="${r}"/><circle class="fill" cx="8" cy="8" r="${r}" stroke-dasharray="${len.toFixed(2)}" stroke-dashoffset="${(len * (1 - share)).toFixed(2)}"/></svg>`,
-    style: 'display:inline-flex',
-  });
   creditsLeft.set(fmtCredits(c.remaining));
-  fill(creditsButton, ring, creditsLeft.el);
+  fill(creditsButton, dotLevel(share), creditsLeft.el);
   if (level) creditsButton.dataset.level = level;
   else creditsButton.removeAttribute('data-level');
   creditsButton.setAttribute('aria-label', `${fmtCredits(c.remaining)} credits left. Details`);
@@ -1299,16 +1298,16 @@ function wire() {
   simButton.addEventListener('click', () => bench.toggle('sim'));
 
   stage.addEventListener('pointermove', (e) => {
-    if (!charField || emptyState.hidden) return;
+    if (!discField || emptyState.hidden) return;
     const r = field.getBoundingClientRect();
-    charField.setPointer(e.clientX - r.left, e.clientY - r.top);
+    discField.setPointer(e.clientX - r.left, e.clientY - r.top);
   });
-  stage.addEventListener('pointerleave', () => charField?.setPointer(null));
+  stage.addEventListener('pointerleave', () => discField?.setPointer(null));
   // A click anywhere on the empty screen sends a ripple of light out from it.
   stage.addEventListener('pointerdown', (e) => {
-    if (!charField || emptyState.hidden || e.button !== 0) return;
+    if (!discField || emptyState.hidden || e.button !== 0) return;
     const r = field.getBoundingClientRect();
-    charField.ripple(e.clientX - r.left, e.clientY - r.top);
+    discField.ripple(e.clientX - r.left, e.clientY - r.top);
   });
   new ResizeObserver(() => updateFieldFocus()).observe(stage);
 
@@ -1356,7 +1355,7 @@ function wire() {
     renderCredits();
   });
 
-  new MutationObserver(() => charField?.colors()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => discField?.colors()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 
 /* ═════════════════════════════ start ════════════════════════════════════ */
@@ -1402,9 +1401,9 @@ export async function startChatMode() {
   renderChats();
   renderThread();
 
-  charField = new CharField(field);
+  discField = new DiscField(field);
   if (!chats.current.messages.length) {
-    await charField.start();
+    await discField.start();
     requestAnimationFrame(() => {
       field.setAttribute('data-on', '');
       updateFieldFocus();
