@@ -3,7 +3,7 @@
 What exists, who owns it, how it is connected, what was done and what is next.
 **Update this file with every change that matters** (rules at the end).
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 This repository is public: never write passwords, keys or email addresses here.
 "The Impulse Gmail" is the project's own Google address. Real values live in
@@ -167,7 +167,7 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
-- **2026-12-26** The website fits phones (branch `website-phone`, not online yet).
+- **2026-12-26** The website fits phones.
   It scrolled sideways on the privacy page, the live screen and, on phones 320 px
   wide, the home page. The sign now moves above the phone's keyboard while someone
   types, buttons are large enough for a thumb, and the shelf of parts runs at 58
