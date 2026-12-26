@@ -1,6 +1,6 @@
 /* The live screen: one design fills it, a strip of names stays below. */
 html, body { height: 100%; }
-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; background: var(--coal); color: #fff; font-weight: 500; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
+body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); height: 100dvh; background: var(--coal); color: #fff; font-weight: 500; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
 body.still { cursor: none; }
 #screen { position: relative; overflow: hidden; }
 #stage { position: absolute; inset: 0; container-type: size; overflow: hidden; }

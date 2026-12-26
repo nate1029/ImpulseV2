@@ -75,6 +75,14 @@ input.addEventListener('input', () => {
   if (still) { sign.step(0, true); sign.paint() }
 })
 $('#say').addEventListener('submit', e => e.preventDefault())
+// A phone's keyboard covers half the page: the sign moves into the half that is left.
+const view = window.visualViewport
+view?.addEventListener('resize', () => {
+  const typing = document.activeElement === input && view.scale === 1 && view.height < innerHeight - 120 && view.height > 280
+  const box = $('.board-sign')
+  box.style.height = box.style.minHeight = typing ? `${view.height}px` : ''
+  if (typing) scrollTo({ top: 0, behavior: 'instant' })
+})
 
 /* ── The sound of discs landing (off until asked for) ───────────────────── */
 let audio: AudioContext | null = null

@@ -3,7 +3,7 @@
 .auth-dialog::backdrop { background: color-mix(in srgb, var(--coal) 62%, transparent); backdrop-filter: blur(5px); }
 .auth-dialog[open] { animation: rise var(--v-slow) var(--v-ease-out); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-.auth-page { display: grid; place-items: center; min-height: calc(100svh - 65px); padding: 28px 12px 56px; }
+.auth-page { display: grid; place-items: center; min-height: calc(100svh - 72px); padding: 28px 12px 56px; }
 .card { width: min(440px, 100vw - 24px); }
 .card.wide { width: min(900px, 100vw - 24px); }
 
@@ -51,5 +51,6 @@
 .agree input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--coal); }
 [data-up][hidden] { display: none; }
 
+@media (pointer: coarse) { .chips button { min-height: 44px; } .link { padding: 11px 0; } }
 @media (max-width: 820px) { .card.wide { grid-template-columns: minmax(0, 1fr); width: min(480px, 100vw - 24px); } }
 @media (max-width: 480px) { .card-tell { padding: 22px 20px; } .card-in { padding: 18px 20px 22px; } .card-mark { padding: 22px 20px 0; } }

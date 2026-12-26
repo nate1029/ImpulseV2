@@ -15,6 +15,7 @@ export class Panel {
   private ctx: CanvasRenderingContext2D
   private size: [number, number] = [0, 0]
   private pitch = 10
+  private dirty = true
 
   constructor(readonly canvas: HTMLCanvasElement, private plan: (w: number, h: number) => [number, number], private redraw: () => void) {
     this.ctx = fitCanvas(canvas, (w, h) => {
@@ -29,6 +30,7 @@ export class Panel {
       this.redraw()
       // Without motion, discs are simply already turned.
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.step(0, true)
+      this.dirty = true
       this.paint()
     })
   }
@@ -51,6 +53,7 @@ export class Panel {
     for (let i = 0; i < this.turn.length; i++) {
       const goal = this.grid.data[i]
       if (this.turn[i] === goal) continue
+      this.dirty = true
       if (instant) { this.turn[i] = goal; continue }
       if (this.wait[i] > 0) { this.wait[i] -= dt; if (this.wait[i] <= 0) moving++; continue }
       const d = goal - this.turn[i]
@@ -60,6 +63,9 @@ export class Panel {
   }
 
   paint() {
+    // A sign at rest costs nothing: phones stay cool and scroll smoothly.
+    if (!this.dirty) return
+    this.dirty = false
     const { ctx, grid, pitch, turn } = this
     const [w, h] = this.size
     ctx.fillStyle = BED

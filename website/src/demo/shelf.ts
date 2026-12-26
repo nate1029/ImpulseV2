@@ -118,11 +118,13 @@ export function fillShelf(shelf: HTMLElement) {
 
   let raf = 0
   let last = 0
+  let turn = 0
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame)
-    if (now - last < 66) return
+    if (now - last < 15) return
     last = now
-    for (const [e, tick] of live) tick(e, now / 1000)
+    // Two parts at a time: all eight at once is more than a phone can draw in one frame.
+    for (let i = 0; i < 2; i++) { const [e, tick] = live[turn++ % live.length]; tick(e, now / 1000) }
   }
   // First frame once every part has drawn itself.
   Promise.all(live.map(([e]) => e.updateComplete)).then(() => {

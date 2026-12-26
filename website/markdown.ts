@@ -11,8 +11,10 @@ function block(text: string): string {
   if (text.startsWith('## ')) return `<h2>${inline(text.slice(3))}</h2>`
   if (text.startsWith('- ')) return `<ul>${lines.map(l => `<li>${inline(l.replace(/^- /, ''))}</li>`).join('')}</ul>`
   if (text.startsWith('|')) {
-    const row = (l: string, tag: string) => `<tr>${l.split('|').slice(1, -1).map(c => `<${tag}>${inline(c.trim())}</${tag}>`).join('')}</tr>`
-    return `<div class="scroll" tabindex="0"><table>${row(lines[0], 'th')}${lines.slice(2).map(l => row(l, 'td')).join('')}</table></div>`
+    const cells = (l: string) => l.split('|').slice(1, -1).map(c => inline(c.trim()))
+    const names = cells(lines[0])
+    const rows = lines.slice(2).map(l => `<tr>${cells(l).map((c, i) => `<td data-label="${names[i]}">${c}</td>`).join('')}</tr>`)
+    return `<table><tr>${names.map(n => `<th>${n}</th>`).join('')}</tr>${rows.join('')}</table>`
   }
   return `<p>${inline(text)}</p>`
 }

@@ -1,6 +1,6 @@
 /* /account/ for someone who is signed in: the same flat blocks as the home page. */
 .who-email { overflow: hidden; min-width: 0; color: #d0d0d6; font-size: 15.5px; text-overflow: ellipsis; white-space: nowrap; margin-right: 6px; }
-.member-page { --pad: clamp(16px, 4vw, 64px); background: #fff; }
+.member-page { --pad: var(--edge); background: #fff; }
 .greeting { background: var(--coal); }
 .greeting canvas { display: block; width: 100%; height: clamp(170px, 30svh, 300px); }
 .banner { padding: 14px var(--pad); background: var(--coal); color: #fff; font-size: 16px; text-align: center; text-wrap: balance; }
@@ -26,7 +26,7 @@
 
 .credits { display: grid; grid-template-columns: 1fr 1.1fr; gap: 56px clamp(36px, 6vw, 96px); padding: clamp(56px, 7vw, 104px) var(--pad); font-size: 17px; }
 .credits h2 { margin-bottom: 16px; font-size: clamp(27px, 2.7vw, 38px); line-height: 1.05; font-weight: 800; letter-spacing: -0.04em; }
-.left { font-size: clamp(76px, 11vw, 170px); line-height: 0.92; font-weight: 800; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
+.left { font-size: clamp(76px, 11vw, 170px); line-height: 0.92; font-weight: 800; letter-spacing: -0.06em; }
 #plan { max-width: 30em; margin-top: 20px; color: var(--v-text-2); text-wrap: pretty; }
 #again { margin-top: 16px; }
 #more textarea { height: auto; padding: 14px 18px; line-height: 1.45; resize: vertical; }

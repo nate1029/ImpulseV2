@@ -58,10 +58,15 @@
 @media (max-width: 899px) {
   .app { grid-template-columns: 1fr; }
   .bench { border-left: 0; border-top: 1px solid var(--v-line); }
-  .thread { min-height: 0; }
+  .bench-head { min-height: 58px; }
+  .tabs button { min-height: 44px; }
 }
 @media (max-width: 560px) {
-  .bench-body { height: 380px; }
+  /* Room for the whole answer, so nothing below it jumps while it is written. */
+  .thread { min-height: 356px; }
+  .bench-body { height: clamp(290px, 88vw, 380px); }
+  .knob { flex-basis: 100%; }
+  .knob input { max-width: none; }
   .board { inset: 10px; }
   .chat { padding: 16px; }
   .bench-foot { flex-wrap: wrap; gap: 2px 14px; }
@@ -71,3 +76,4 @@
   .slot { zoom: 0.78; }
   .slot-lcd > div { zoom: 1.2; }
 }
+@media (max-width: 359px) { .bench-head { padding-right: 10px; gap: 4px; } .tabs { gap: 0; } .tabs button { padding: 0 7px; } }

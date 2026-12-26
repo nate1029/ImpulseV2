@@ -167,6 +167,13 @@ build fails, the version before it keeps running.
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-26** The website fits phones (branch `website-phone`, not online yet).
+  It scrolled sideways on the privacy page, the live screen and, on phones 320 px
+  wide, the home page. The sign now moves above the phone's keyboard while someone
+  types, buttons are large enough for a thumb, and the shelf of parts runs at 58
+  pictures a second instead of 31 on a slowed-down phone. The admin console fits
+  phones too. Checked in Chrome's phone mode at 320, 360, 390 and 750 px, a tablet
+  and a desktop size; not in Safari, and not on a real phone.
 - **2026-12-26** Version 2.0.0-beta.4 rebuilt with the new simulator, before anyone
   had it: its tag moved to the new commit, still a draft.
 - **2026-12-26** GitHub's webhook for stars made on `nate1029/ImpulseV2`: the live
