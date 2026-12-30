@@ -2,7 +2,7 @@
 
 **[impulseide.vercel.app](https://impulseide.vercel.app)** · [Releases](https://github.com/nate1029/ImpulseV2/releases) · [Changelog](CHANGELOG.md) · [Project record](docs/PROJECT.md)
 
-An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the board should do: Impulse writes the sketch, wires the circuit, runs it in the simulator, checks it against hardware tests, and uploads it to the board. One chat, with the simulator beside it.
+**A better way to build with hardware.** Impulse IDE changes the programming language for hardware to English, so anyone can build with it, and AI makes it faster. Say what the board should do: Impulse writes the sketch, wires the circuit, runs it in the simulator, checks it against hardware tests, and uploads it to the board. For Arduino, ESP32, Raspberry Pi Pico and ATtiny. One chat, with the simulator beside it.
 
 ## Features
 
@@ -15,7 +15,7 @@ An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the boar
   - **48 example projects** that open as a sketch plus a wired circuit, from Blink to a robot car, a thermometer, a logic-gate truth table, a capacitor charging curve, two for the Pico, three for the ATtiny85 and six for ESP32 boards.
   - **Circuit check**: missing resistors, unpowered parts, floating logic inputs, I²C address clashes, batteries over 5 V on a pin, short circuits.
   - Circuits save as `diagram.json` next to the sketch; Wokwi `diagram.json` files import and export.
-  - **AI circuit builder** wires the parts your sketch uses; the **AI agent** compiles, simulates, checks and fixes.
+  - **AI circuit builder** wires the parts your sketch uses; Impulse compiles, simulates, checks and fixes.
 - **Logic analyzer**: waveforms for every active pin during a simulation, with frequency and duty cycle.
 - **Hardware tests**: describe expected behaviour as comments in the sketch and check it in the simulator (Sketch › Run Hardware Tests, ⌘/Ctrl+Shift+T):
 
@@ -32,7 +32,7 @@ An AI-assisted Arduino IDE with a built-in hardware simulator. Say what the boar
   The same tests run in CI with `impulse-test`, a single-file command-line runner that compiles, simulates with the sketch's circuit and writes JUnit/JSON reports: see [docs/TESTING.md](docs/TESTING.md).
 
 - **PlatformIO projects**: a folder with `platformio.ini` builds with PlatformIO Core (`pio`), its default environment.
-- **AI agent**: Impulse AI, through your account, reads and edits the sketch, compiles, uses the serial monitor and knows the selected board's real pins and limits. Which model answers is decided on the server per kind of work, cheapest first, climbing when a turn fails. Every AI code change is run in the simulator automatically, and Impulse fixes what fails before it answers. Uploading to a real board always asks for your approval.
+- **Impulse AI**: through your account, it reads and edits the sketch, compiles, uses the serial monitor and knows the selected board's real pins and limits. Which model answers is decided on the server per kind of work, cheapest first, climbing when a turn fails. Every AI code change is run in the simulator automatically, and Impulse fixes what fails before it answers. Uploading to a real board always asks for your approval.
 - **Board detection**: the board you plug in is selected for upload with its port, and the simulator follows it.
 
 
@@ -84,13 +84,13 @@ Signing and release steps: [docs/BUILD_AND_SIGN.md](docs/BUILD_AND_SIGN.md), [do
 - The renderer runs sandboxed with context isolation and no Node access, and its content security policy allows only bundled resources.
 - File access is limited to folders you opened through a system dialog. Library examples are read-only. Approvals are remembered by the main process, never by the renderer.
 - The Impulse session, or your own API key, is stored with the OS credential store (macOS Keychain, Windows DPAPI, libsecret) through Electron `safeStorage` and never reaches the renderer; the AI key exists only on Impulse Cloud, which checks the account, its plan and credits, the request rate and a daily budget before paying for a request.
-- The AI agent can't run shell commands, and every upload to hardware needs your confirmation.
+- The AI can't run shell commands, and every upload to hardware needs your confirmation.
 - Uncaught errors from both processes are written to `impulse.log` in the app's logs folder.
 
 ## Layout
 
 ```
-src/main/        Electron main process: window, menu, IPC handlers, arduino-cli, serial, AI agent, the Impulse account, saved chats
+src/main/        Electron main process: window, menu, IPC handlers, arduino-cli, serial, the AI and its tools, the Impulse account, saved chats
 src/renderer/    the engine behind the chat (editor, boards, builds, serial, design system)
 src/renderer/vibe/         the chat: everything people see
 src/renderer/simulation/   AVR, RP2040 and ESP32 runners, boards, circuit engine, parts and devices, canvas, examples, headless runner (see ARCHITECTURE.md)

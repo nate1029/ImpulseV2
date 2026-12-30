@@ -3,7 +3,7 @@
 What exists, who owns it, how it is connected, what was done and what is next.
 **Update this file with every change that matters** (rules at the end).
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 This repository is public: never write passwords, keys or email addresses here.
 "The Impulse Gmail" is the project's own Google address. Real values live in
@@ -73,7 +73,7 @@ State: **checked** = seen working on the date; **told** = the owner says so;
 |---|---|
 | `src/renderer/vibe/` | the chat: everything people see |
 | `src/renderer/simulation/` | the simulator |
-| `src/main/services/ai/` | the agent, its tools and its Arduino knowledge |
+| `src/main/services/ai/` | the AI, its tools and its Arduino knowledge |
 | `src/main/services/` | arduino-cli, uploads, serial, saved chats, updates |
 | `src/main/services/cloud/` | sign-in and credits in the app |
 | `website/` | the website: public pages, sign-in, downloads, account, admin console; `api/index.js` runs the server |
@@ -162,11 +162,16 @@ build fails, the version before it keeps running.
 | 2026-12 | Changed: GitHub tells the server about stars (a signed webhook); the server no longer asks with a token | GitHub now lists who starred only for keys that may change the repository; being told is instant and needs no key |
 | 2026-12 | Feedback says whose words it is: their own, suggested by the website, or suggested and changed | a suggested sentence is a weaker answer than an own one |
 | 2026-12 | The app's small animations, chosen by the partner; the status is a stack of two lines | still one status, now with what came before |
+| 2026-12 | Impulse is presented as "a better way to build with hardware": the programming language for hardware becomes English, so anyone can build, and AI makes it faster. Never "agent" or "AI agent" in anything people or search engines read | too generic; AI assistants repeated the old line |
 
 ## 8. What was done
 
 Newest first. Details: `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
+- **2026-12-30** The old line about an agent for Arduino replaced on the website,
+  in the README, the About window, the installers' description and the public
+  documents. The app's own texts reach people with the next release. Names in the
+  code and the internal plans in `docs/` keep the word.
 - **2026-12-26** The home page's sign grew taller for ever on Android phones whose
   width is not a whole number (411.43 px): its block had only a minimum height, so
   each drawing made it a little taller. It now has a fixed height, one screen. The

@@ -4,7 +4,7 @@
 ## Overview
 
 Impulse is one chat that builds Arduino projects, with a circuit simulator
-beside it. Two modes: **Build** (the agent writes the sketch, wires the circuit,
+beside it. Two modes: **Build** (Impulse writes the sketch, wires the circuit,
 checks it and can upload it) and **Learn** (it explains, with tools that only
 read).
 
@@ -12,15 +12,15 @@ read).
 vibe/ (the chat) ──window.impulse──▶ renderer.js (editor, boards, builds, serial, simulator)
                                         │ preload.js (IPC)
                                         ▼
-main process: agent and its tools, arduino-cli, serial port, ESP32 emulator, saved chats, account
+main process: the AI and its tools, arduino-cli, serial port, ESP32 emulator, saved chats, account
                                         │ HTTPS
                                         ▼
              the model's vendor (your own key), or Impulse Cloud (credits) ── Supabase
 ```
 
 When a prompt is sent in Build, the parts it names appear on the canvas at once
-(`simulation/prompt-parts.js`, then the agent's `show_parts`); wires, the check and
-the live run come once the agent has finished.
+(`simulation/prompt-parts.js`, then the AI's `show_parts`); wires, the check and
+the live run come once the AI has finished.
 
 ## Tech Stack
 
@@ -112,7 +112,7 @@ send(data)               // Send data
 // Events: 'data', 'connected', 'disconnected', 'error'
 ```
 
-### 3. AI Agent (`ai/agent.js`)
+### 3. The AI (`ai/agent.js`)
 
 Orchestrates AI interactions:
 
@@ -124,7 +124,7 @@ analyzeError(error, context)       // Analyze errors
 
 **Conversation Flow**:
 1. User sends message
-2. Agent builds context (sketch, board, port, code)
+2. The AI loop builds context (sketch, board, port, code)
 3. LLM processes with tool definitions
 4. Tool calls executed by ToolExecutor
 5. Results returned to user
@@ -171,7 +171,7 @@ your own OpenAI or Anthropic key (`ai/ownKey.js`) none of this is needed.
 
 `services/chatStore.js` keeps chat mode's conversations in `<userData>/chats`:
 an index (title, project folder, times) plus one file per chat with the
-messages shown and the agent's history, so reopening a chat continues it.
+messages shown and the AI's history, so reopening a chat continues it.
 
 ## Simulator (`src/renderer/simulation/`)
 
@@ -200,7 +200,7 @@ arduino-cli compile ──► app .hex ──► AvrRunner (avr8js) ◄──►
 | `examples.js` | Example projects (sketch + circuit); each is compiled and run by the test suite. |
 | `headless.js`, `expectations.js` | Runs firmware without a DOM for hardware tests (`// @expect …`) and AI verification. |
 | `dwarf.js`, `debugger.js` | Source-level debugger. `dwarf.js` reads the line table, functions, variables, types, location lists and call frame information (DWARF 2–4) straight from the ELF. `debugger.js` maps flash words to sketch lines, stops the CPU between instructions through `AvrRunner.stopCheck` (breakpoints, step into/over/out by line and stack depth, run to cursor) evaluates DWARF location expressions to show locals, globals and registers, and unwinds the call stack from `.debug_frame` (callers' locals use the call-saved registers of the avr-gcc ABI). |
-| `index.js` | `SimulationManager`: toolbar, board switching, persistence (diagram.json next to the sketch), circuit checks, serial pane, logic analyzer, debugger session, AI circuit builder and agent loop. |
+| `index.js` | `SimulationManager`: toolbar, board switching, persistence (diagram.json next to the sketch), circuit checks, serial pane, logic analyzer, debugger session, AI circuit builder and check loop. |
 
 Debug builds (`arduino:compile-debug`) use `-Og` without link-time optimization, in a build folder of their own, because LTO folds most of a sketch's line information away. Breakpoints live in the editor (`src/renderer/breakpoints.js`) per file and survive restarts.
 
@@ -302,7 +302,7 @@ vibe/index.js: the answer replaces the status line; changed code is then checked
 ### AI
 - `ai:process-query` - Send query (modes: build, learn)
 - `ai:set-model` - Choose a model (`impulse:…` needs a signed-in account; Claude and OpenAI lanes are picked by model id)
-- `ai:get-history` / `ai:set-history` - The agent's conversation, saved with each chat
+- `ai:get-history` / `ai:set-history` - The AI's conversation, saved with each chat
 
 ### Account and chats
 - `cloud:status` / `cloud:refresh`, `cloud:status` (event) - The signed-in account, its plan and credits

@@ -19,7 +19,7 @@ machine, and that is what makes it cheaper to run.
 
 - **Where we are.** The product surface is done: chat mode and the IDE both
   ship, the simulator covers AVR, RP2040 and ESP32 boards, accounts and
-  credits are built and tested. The AI agent is a *minimal* harness: one loop,
+  credits are built and tested. The AI in the app is a *minimal* harness: one loop,
   28 tools always loaded, a 40-message window, no verification before it says
   "done". Impulse Cloud is a metered proxy that knows nothing about Arduino.
   Nothing is deployed yet.
@@ -63,7 +63,7 @@ machine, and that is what makes it cheaper to run.
 | Hardware I/O | arduino-cli compile and upload, serial monitor with baud auto-detection and auto-reconnect, plugged-in board detection (`board-detect.js`), PlatformIO projects (`platformio.ini` with several environments: build and upload only). |
 | Quality gates | lint, 451 Jest tests, smoke, e2e (19/19), `impulse-test` CLI for CI. All green at the last run. |
 
-### 1.2 Backend in the app: the AI agent (`src/main/services/ai/`)
+### 1.2 Backend in the app: the AI (`src/main/services/ai/`)
 
 This is the part the rest of this document is about.
 

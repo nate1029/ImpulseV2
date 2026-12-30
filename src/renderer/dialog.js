@@ -345,7 +345,7 @@ export function aboutDialog({ version, readDoc }) {
         </div>
       </div>`;
     const $ = (sel) => overlay.querySelector(sel);
-    const intro = `${version ? `Version ${version}\n` : ''}Write it, wire it, simulate it, ship it to the board.\nAI-assisted Arduino development with a built-in circuit simulator.`;
+    const intro = `${version ? `Version ${version}\n` : ''}A better way to build with hardware.\nSay what your board should do, in plain English.`;
     $('.impulse-dialog-message').textContent = intro;
     const pre = $('.impulse-dialog-details');
     for (const btn of overlay.querySelectorAll('[data-doc]')) {

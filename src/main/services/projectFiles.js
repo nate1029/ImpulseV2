@@ -87,8 +87,8 @@ class ProjectFiles {
     const target = path.resolve(root, file);
     const rel = path.relative(root, target);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw refused(`"${file}" is outside the sketch folder. Use a path inside it, such as "sensors.h" or "src/driver.cpp".`, 'OUTSIDE');
-    if (rel.split(path.sep).some((part) => part.startsWith('.'))) throw refused(`"${file}" is a hidden file or folder; the agent leaves those alone.`, 'BAD_PATH');
-    if (!SOURCE.test(target)) throw refused(`"${file}" is not a sketch file. The agent works with .ino, .cpp, .c, .h, .hpp, .txt, .md, .json, .csv and .properties files.`, 'BAD_TYPE');
+    if (rel.split(path.sep).some((part) => part.startsWith('.'))) throw refused(`"${file}" is a hidden file or folder; Impulse leaves those alone.`, 'BAD_PATH');
+    if (!SOURCE.test(target)) throw refused(`"${file}" is not a sketch file. Impulse works with .ino, .cpp, .c, .h, .hpp, .txt, .md, .json, .csv and .properties files.`, 'BAD_TYPE');
     const check = this.validatePath(target, { write });
     if (!check.valid) throw refused(check.error || `"${file}" cannot be ${write ? 'written' : 'read'}.`, 'DENIED');
     return { path: target, file: rel.split(path.sep).join('/'), active: same(target, this.uiState.editorPath) };

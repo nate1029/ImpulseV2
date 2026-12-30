@@ -1339,7 +1339,7 @@ function revertToSnapshot(id) {
     if (!id || !state.editor) return false;
     window.electronAPI.project.revert(id)
         .then((res) => {
-            if (res?.success) logLine(`Put back: ${res.files.join(', ') || 'nothing the agent changed'}`);
+            if (res?.success) logLine(`Put back: ${res.files.join(', ') || 'nothing Impulse changed'}`);
             else revertLocalSnapshot(id);
         })
         .catch(() => revertLocalSnapshot(id));

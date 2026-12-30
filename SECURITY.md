@@ -24,4 +24,4 @@ Out of scope: vulnerabilities in arduino-cli, board cores, libraries or AI provi
 - Every IPC input is validated; file access is limited to folders you opened through a system dialog.
 - API keys are encrypted with the operating system's credential store.
 - arduino-cli and other external tools run with argument arrays, never through a shell.
-- The AI agent can't run shell commands, and every upload to hardware needs your confirmation.
+- The AI can't run shell commands, and every upload to hardware needs your confirmation.

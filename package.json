@@ -2,7 +2,7 @@
   "name": "impulse-ide",
   "productName": "Impulse IDE",
   "version": "2.0.0-beta.4",
-  "description": "AI-assisted Arduino IDE with a built-in AVR simulator, hardware tests and a pin-aware editor",
+  "description": "A better way to build with hardware: say what your board should do, in plain English",
   "main": "src/main/main.js",
   "bin": {
     "impulse-test": "bin/impulse-test.mjs"
